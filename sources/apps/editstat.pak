@@ -1,0 +1,66 @@
+#include "../pak/pak_abi.h"
+#include "editstat_abi.h"
+
+/* =========================================================================
+ * editstat.pak - Standalone Dynamic .pak Binary Module (DLL)
+ *   - Built separately from kernel.bin and stored on disk (LBA 64)
+ *   - Loaded at runtime into 0x00058000 via BF64PakRegistry->load_disk()
+ *   - Calls kernel's exported bfutil.pak dynamically via reg->get()
+ * ========================================================================= */
+
+static const BfUtilPakApi *s_bfutil = NULL;
+
+static void editstat_analyze(const char *buf, uint32_t len, EditStats *out) {
+    if (!out) return;
+    uint32_t lines = 1, words = 0, chars = 0, bf_ops = 0;
+    bool in_word = false;
+
+    for (uint32_t i = 0; i < len; i++) {
+        char c = buf[i];
+        if (c == '\n') {
+            lines++;
+            in_word = false;
+        } else {
+            chars++;
+            if (c == ' ' || c == '\t' || c == '\r') {
+                in_word = false;
+            } else {
+                if (!in_word) {
+                    words++;
+                    in_word = true;
+                }
+            }
+            if (s_bfutil && s_bfutil->is_bf_op(c)) {
+                bf_ops++;
+            }
+        }
+    }
+
+    out->lines  = lines;
+    out->words  = words;
+    out->chars  = chars;
+    out->bf_ops = bf_ops;
+}
+
+static const EditStatPakApi s_editstat_api = {
+    BF64_PAK_ABI_VER,
+    editstat_analyze
+};
+
+const void *pak_init(const BF64PakRegistry *reg) {
+    if (!reg || reg->magic != BF64_PAK_REG_MAGIC) return NULL;
+    s_bfutil = (const BfUtilPakApi *)reg->get("bfutil.pak");
+    return &s_editstat_api;
+}
+
+/* Header placed at exact offset 0 (0x00058000); image_size/bss_size/init_off patched at build */
+__attribute__((section(".header"), used))
+const PakBinHeader g_pak_header = {
+    BF64_PAK_REG_MAGIC,
+    BF64_PAK_ABI_VER,
+    "editstat.pak",
+    PAK_DYN_BASE,
+    0, /* patched by Makefile */
+    0, /* patched by Makefile */
+    0  /* patched by Makefile */
+};
