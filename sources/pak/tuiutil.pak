@@ -1,0 +1,30 @@
+#include "../bf64.h"
+
+/* =========================================================================
+ * tuiutil.pak - Reusable TUI Menu Row, Notice Dialog & Y/N Prompt Pack
+ * ========================================================================= */
+
+void pak_tui_draw_menu_row(int row, bool selected, const char *text) {
+    uint8_t attr = selected ? SM_BAR : SM_TEXT;
+    vga_fill_rect(row, 10, row, 69, ' ', attr);
+    if (selected) vga_print_at(row, 10, "> ", attr);
+    vga_print_at(row, 12, text, attr);
+}
+
+void pak_tui_notice(const char *msg, uint8_t msg_attr, const char *sub_msg, uint8_t sub_attr) {
+    tui_clear_dialog();
+    vga_print_center(11, msg, msg_attr);
+    if (sub_msg && *sub_msg) {
+        vga_print_center(14, sub_msg, sub_attr);
+    }
+    tui_draw_status("Press any key to continue.");
+    (void)kbd_getkey();
+}
+
+bool pak_tui_wait_yn(void) {
+    for (;;) {
+        uint16_t k = kbd_getkey();
+        if (k == 'Y' || k == 'y') return true;
+        if (k == 'N' || k == 'n' || k == KEY_ESC) return false;
+    }
+}

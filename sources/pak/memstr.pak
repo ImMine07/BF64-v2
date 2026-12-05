@@ -1,0 +1,102 @@
+#include "../bf64.h"
+
+/* =========================================================================
+ * memstr.pak - Freestanding Memory, String & String-Builder Pack
+ * ========================================================================= */
+
+void *k_memset(void *dst, int val, size_t n) {
+    uint8_t b = (uint8_t)val;
+    uint32_t v32 = (uint32_t)b | ((uint32_t)b << 8) | ((uint32_t)b << 16) | ((uint32_t)b << 24);
+    void *d = dst;
+    size_t dwords = n >> 2;
+    size_t rem = n & 3U;
+    __asm__ volatile(
+        "cld\n\t"
+        "rep stosl\n\t"
+        "mov %3, %%ecx\n\t"
+        "rep stosb"
+        : "+D"(d), "+c"(dwords)
+        : "a"(v32), "r"(rem)
+        : "memory"
+    );
+    return dst;
+}
+
+void *k_memcpy(void *dst, const void *src, size_t n) {
+    void *d = dst;
+    const void *s = src;
+    size_t dwords = n >> 2;
+    size_t rem = n & 3U;
+    __asm__ volatile(
+        "cld\n\t"
+        "rep movsl\n\t"
+        "mov %3, %%ecx\n\t"
+        "rep movsb"
+        : "+D"(d), "+S"(s), "+c"(dwords)
+        : "r"(rem)
+        : "memory"
+    );
+    return dst;
+}
+
+int k_memcmp(const void *a, const void *b, size_t n) {
+    const uint8_t *pa = (const uint8_t *)a, *pb = (const uint8_t *)b;
+    for (size_t i = 0; i < n; i++) {
+        if (pa[i] != pb[i]) return (int)pa[i] - (int)pb[i];
+    }
+    return 0;
+}
+
+size_t k_strlen(const char *s) {
+    size_t n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+char k_toupper(char c) {
+    return (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+}
+
+int k_strcasecmp(const char *a, const char *b) {
+    while (*a && *b) {
+        char ca = k_toupper(*a++), cb = k_toupper(*b++);
+        if (ca != cb) return (int)ca - (int)cb;
+    }
+    return (int)k_toupper(*a) - (int)k_toupper(*b);
+}
+
+void k_u32_to_str(uint32_t v, char *buf) {
+    char tmp[12];
+    int n = 0;
+    do {
+        tmp[n++] = (char)('0' + (v % 10U));
+        v /= 10U;
+    } while (v > 0);
+    for (int i = 0; i < n; i++) buf[i] = tmp[n - 1 - i];
+    buf[n] = 0;
+}
+
+const char *pak_skip_spaces(const char *s) {
+    while (*s == ' ') s++;
+    return s;
+}
+
+void pak_sb_char(char *dst, int *pos, int max_len, char ch) {
+    if (*pos + 1 < max_len) {
+        dst[(*pos)++] = ch;
+    }
+    dst[*pos] = 0;
+}
+
+void pak_sb_append(char *dst, int *pos, int max_len, const char *src) {
+    while (*src && *pos + 1 < max_len) {
+        dst[(*pos)++] = *src++;
+    }
+    dst[*pos] = 0;
+}
+
+void pak_sb_u32(char *dst, int *pos, int max_len, uint32_t v) {
+    char num[12];
+    k_u32_to_str(v, num);
+    pak_sb_append(dst, pos, max_len, num);
+}

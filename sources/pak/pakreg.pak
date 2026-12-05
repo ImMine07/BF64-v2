@@ -1,0 +1,419 @@
+#include "../bf64.h"
+
+/* =========================================================================
+ * pakreg.pak - Hybrid Static/Dynamic PAK Registry & 32-bit BF64APP Loader
+ *   - Exposes statically-linked kernel packs (tui.pak, vga.pak, kbd.pak, ...)
+ *     dynamically via fixed address 0x00000600 (BF64PakRegistry)
+ *   - Loads external standalone dynamic .pak modules (PAK1) into 0x00058000
+ *   - Loads & executes external 32-bit PM32 apps (bf64app1) at 0x00068000
+ * ========================================================================= */
+
+#define PAK_REG_MAX_SLOTS 32
+
+typedef struct {
+    bool        used;
+    char        name[16];
+    const void *api;
+    uint32_t    abi_ver;
+    uint32_t    flags;
+    uint32_t    load_base;
+    uint32_t    load_size;
+} PakSlot;
+
+static PakSlot  s_slots[PAK_REG_MAX_SLOTS];
+static uint32_t s_dyn_next = PAK_DYN_BASE;
+static uint8_t  s_hdr_sec[512];
+
+/* --- Static Kernel Export Tables --- */
+
+static const TuiPakApi s_tui_api = {
+    BF64_PAK_ABI_VER,
+    tui_draw_base,
+    tui_draw_dialog,
+    tui_clear_dialog,
+    tui_draw_status,
+    tui_draw_2opt,
+    pak_tui_draw_menu_row,
+    tui_draw_bar_frame,
+    tui_update_bar,
+    tui_confirm_window,
+    pak_tui_notice,
+    pak_tui_wait_yn
+};
+
+static const VgaPakApi s_vga_api = {
+    BF64_PAK_ABI_VER,
+    vga_cursor_enable,
+    vga_cursor_set,
+    vga_fill_rect,
+    vga_draw_box,
+    vga_print_at,
+    vga_print_center,
+    vga_shell_putchar,
+    vga_shell_puts
+};
+
+static const KbdPakApi s_kbd_api = {
+    BF64_PAK_ABI_VER,
+    kbd_getkey,
+    kbd_check_esc,
+    kbd_flush
+};
+
+static const MemStrPakApi s_memstr_api = {
+    BF64_PAK_ABI_VER,
+    k_memset,
+    k_memcpy,
+    k_memcmp,
+    k_strlen,
+    k_toupper,
+    k_strcasecmp,
+    k_u32_to_str,
+    pak_skip_spaces,
+    pak_sb_char,
+    pak_sb_append,
+    pak_sb_u32
+};
+
+static const FsPakApi s_fs_api = {
+    BF64_PAK_ABI_VER,
+    fs_letter_to_dev_id,
+    fs_dev_id_to_letter,
+    fs_blk_read,
+    fs_read_raw_sector
+};
+
+static const TimingPakApi s_timing_api = {
+    BF64_PAK_ABI_VER,
+    k_delay_ms
+};
+
+static const EndianPakApi s_endian_api = {
+    BF64_PAK_ABI_VER,
+    pak_rd16,
+    pak_rd32,
+    pak_wr16,
+    pak_wr32
+};
+
+static const BfUtilPakApi s_bfutil_api = {
+    BF64_PAK_ABI_VER,
+    pak_is_bf_op,
+    pak_has_bf_op,
+    pak_bf_read_input_char,
+    exec_bf
+};
+
+/* --- Registry Operations --- */
+
+static inline BF64PakRegistry *pak_reg_ptr(void) {
+    volatile uintptr_t addr = BF64_PAK_REG_ADDR;
+    return (BF64PakRegistry *)addr;
+}
+
+static const void *pak_reg_get(const char *name) {
+    if (!name || !*name) return NULL;
+    for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+        if (s_slots[i].used && k_strcasecmp(s_slots[i].name, name) == 0) {
+            return s_slots[i].api;
+        }
+    }
+    return NULL;
+}
+
+static int pak_reg_add_ex(const char *name, const void *api, uint32_t abi_ver,
+                          uint32_t flags, uint32_t load_base, uint32_t load_size) {
+    if (!name || !*name || !api) return -1;
+    int free_idx = -1;
+    for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+        if (s_slots[i].used) {
+            if (k_strcasecmp(s_slots[i].name, name) == 0) {
+                s_slots[i].api       = api;
+                s_slots[i].abi_ver   = abi_ver;
+                s_slots[i].flags     = flags;
+                s_slots[i].load_base = load_base;
+                s_slots[i].load_size = load_size;
+                return i;
+            }
+        } else if (free_idx < 0) {
+            free_idx = i;
+        }
+    }
+    if (free_idx < 0) return -1;
+    s_slots[free_idx].used = true;
+    int len = 0;
+    while (name[len] && len < 15) {
+        s_slots[free_idx].name[len] = name[len];
+        len++;
+    }
+    s_slots[free_idx].name[len] = 0;
+    s_slots[free_idx].api       = api;
+    s_slots[free_idx].abi_ver   = abi_ver;
+    s_slots[free_idx].flags     = flags;
+    s_slots[free_idx].load_base = load_base;
+    s_slots[free_idx].load_size = load_size;
+
+    BF64PakRegistry *reg = pak_reg_ptr();
+    reg->pak_count++;
+    return free_idx;
+}
+
+static int pak_reg_add(const char *name, const void *api, uint32_t abi_ver, uint32_t flags) {
+    return pak_reg_add_ex(name, api, abi_ver, flags, 0, 0);
+}
+
+static void pak_recompute_dyn_top(void) {
+    uint32_t top = PAK_DYN_BASE;
+    for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+        if (s_slots[i].used && (s_slots[i].flags & PAK_FLAG_DYNAMIC)) {
+            uint32_t end = (s_slots[i].load_base + s_slots[i].load_size + 15U) & ~15U;
+            if (end > top) top = end;
+        }
+    }
+    s_dyn_next = top;
+}
+
+static int pak_reg_unload(const char *name) {
+    if (!name || !*name) return -1;
+    for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+        if (!s_slots[i].used) continue;
+        if (k_strcasecmp(s_slots[i].name, name) != 0) continue;
+        if (!(s_slots[i].flags & PAK_FLAG_DYNAMIC)) return -2; /* Static packs cannot be unloaded */
+        if (s_slots[i].load_base >= PAK_DYN_BASE && s_slots[i].load_size > 0) {
+            k_memset((void *)s_slots[i].load_base, 0, s_slots[i].load_size);
+        }
+        k_memset(&s_slots[i], 0, sizeof(s_slots[i]));
+        BF64PakRegistry *reg = pak_reg_ptr();
+        if (reg->pak_count > 0) reg->pak_count--;
+        pak_recompute_dyn_top();
+        return 0;
+    }
+    return -1;
+}
+
+static int pak_reg_list(uint32_t index, char name_out[16], uint32_t *flags_out, uint32_t *ver_out) {
+    uint32_t seen = 0;
+    for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+        if (!s_slots[i].used) continue;
+        if (seen == index) {
+            if (name_out) k_memcpy(name_out, s_slots[i].name, 16);
+            if (flags_out) *flags_out = s_slots[i].flags;
+            if (ver_out)   *ver_out   = s_slots[i].abi_ver;
+            return 1;
+        }
+        seen++;
+    }
+    return 0;
+}
+
+static bool dyn_range_overlaps(uint32_t base, uint32_t size) {
+    uint32_t end = base + size;
+    for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+        if (!s_slots[i].used || !(s_slots[i].flags & PAK_FLAG_DYNAMIC)) continue;
+        uint32_t sb = s_slots[i].load_base;
+        uint32_t se = sb + s_slots[i].load_size;
+        if (base < se && end > sb) return true;
+    }
+    return false;
+}
+
+static bool read_sectors_chunked(uint8_t dev_id, uint32_t lba, uint32_t total_secs, uint8_t *dst) {
+    uint32_t done = 0;
+    uint8_t max_ch = (dev_id >= MAX_ATA_DRIVES) ? 8 : 32;
+    while (done < total_secs) {
+        uint8_t ch = (total_secs - done > max_ch) ? max_ch : (uint8_t)(total_secs - done);
+        if (!fs_blk_read(dev_id, lba + done, ch, dst + done * 512U)) return false;
+        done += ch;
+    }
+    return true;
+}
+
+/* Load a standalone dynamic PAK1 binary module from disk into PAK_DYN_BASE pool */
+static const void *pak_reg_load_disk(uint8_t dev_id, uint32_t lba, uint32_t max_secs) {
+    if (!fs_blk_read(dev_id, lba, 1, s_hdr_sec)) return NULL;
+    const PakBinHeader *hdr = (const PakBinHeader *)(const void *)s_hdr_sec;
+    if (hdr->magic != BF64_PAK_REG_MAGIC || hdr->abi_version != BF64_PAK_ABI_VER) return NULL;
+    if (hdr->image_size < sizeof(PakBinHeader) || hdr->init_off >= hdr->image_size) return NULL;
+
+    char pname[16];
+    k_memcpy(pname, hdr->name, 15);
+    pname[15] = 0;
+    if (!pname[0]) return NULL;
+
+    /* Return already-loaded pack if present */
+    const void *existing = pak_reg_get(pname);
+    if (existing) return existing;
+
+    uint32_t img_size  = hdr->image_size;
+    uint32_t bss_size  = hdr->bss_size;
+    uint32_t init_off  = hdr->init_off;
+    uint32_t abi_ver   = hdr->abi_version;
+    uint32_t need_secs = (img_size + 511U) >> 9;
+    if (max_secs > 0 && need_secs > max_secs) return NULL;
+    uint32_t total_mem = (need_secs << 9) + bss_size;
+
+    uint32_t target = hdr->load_addr;
+    if (target == 0) {
+        target = (s_dyn_next + 15U) & ~15U;
+    }
+    if (target < PAK_DYN_BASE || target + total_mem > PAK_DYN_BASE + PAK_DYN_MAX) {
+        return NULL;
+    }
+    if (dyn_range_overlaps(target, total_mem)) {
+        return NULL;
+    }
+
+    if (!read_sectors_chunked(dev_id, lba, need_secs, (uint8_t *)target)) return NULL;
+    if (bss_size > 0) {
+        k_memset((uint8_t *)(target + img_size), 0, bss_size);
+    }
+
+    typedef const void *(*pak_init_fn_t)(const BF64PakRegistry *reg);
+    pak_init_fn_t init_fn = (pak_init_fn_t)(target + init_off);
+    const BF64PakRegistry *reg = pak_reg_ptr();
+    const void *api = init_fn(reg);
+    if (!api) {
+        k_memset((void *)target, 0, total_mem);
+        return NULL;
+    }
+
+    if (pak_reg_add_ex(pname, api, abi_ver, PAK_FLAG_DYNAMIC, target, total_mem) < 0) {
+        k_memset((void *)target, 0, total_mem);
+        return NULL;
+    }
+    pak_recompute_dyn_top();
+    return api;
+}
+
+void pak_registry_init(void) {
+    k_memset(s_slots, 0, sizeof(s_slots));
+    s_dyn_next = PAK_DYN_BASE;
+
+    BF64PakRegistry *reg = pak_reg_ptr();
+    k_memset(reg, 0, sizeof(*reg));
+    reg->magic       = BF64_PAK_REG_MAGIC;
+    reg->abi_version = BF64_PAK_ABI_VER;
+    reg->os_version  = 0x00020000U;
+    reg->pak_count   = 0;
+    reg->get         = pak_reg_get;
+    reg->reg         = pak_reg_add;
+    reg->load_disk   = pak_reg_load_disk;
+    reg->list        = pak_reg_list;
+    reg->unload      = pak_reg_unload;
+
+    /* Export statically-linked kernel packs dynamically */
+    pak_reg_add("tui.pak",    &s_tui_api,    BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+    pak_reg_add("vga.pak",    &s_vga_api,    BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+    pak_reg_add("kbd.pak",    &s_kbd_api,    BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+    pak_reg_add("memstr.pak", &s_memstr_api, BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+    pak_reg_add("fs.pak",     &s_fs_api,     BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+    pak_reg_add("timing.pak", &s_timing_api, BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+    pak_reg_add("endian.pak", &s_endian_api, BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+    pak_reg_add("bfutil.pak", &s_bfutil_api, BF64_PAK_ABI_VER, PAK_FLAG_STATIC);
+}
+
+bool pak_run_app(uint8_t dev_id, int *out_rc) {
+    if (!fs_blk_read(dev_id, 0, 1, s_hdr_sec)) return false;
+    const Bf64AppHeader *hdr = (const Bf64AppHeader *)(const void *)s_hdr_sec;
+    if (k_memcmp(hdr->sig, BF64_APP_SIG, 8) != 0 || hdr->abi_version != BF64_PAK_ABI_VER) {
+        return false;
+    }
+
+    uint32_t target       = hdr->load_addr;
+    uint32_t code_sectors = hdr->code_sectors;
+    uint32_t code_bytes   = code_sectors << 9;
+    uint32_t entry_off    = hdr->entry_off;
+    uint32_t bss_size     = hdr->bss_size;
+    if (code_sectors == 0 || entry_off >= code_bytes) return false;
+    if (target < APP_LOAD_ADDR || target + code_bytes + bss_size > APP_LOAD_ADDR + APP_MAX_BYTES) {
+        return false;
+    }
+
+    if (!read_sectors_chunked(dev_id, 1, code_sectors, (uint8_t *)target)) return false;
+    if (bss_size > 0) {
+        k_memset((uint8_t *)(target + code_bytes), 0, bss_size);
+    }
+
+    kbd_flush();
+    typedef int (*app_entry_t)(const BF64PakRegistry *reg, uint8_t dev_id);
+    app_entry_t entry = (app_entry_t)(target + entry_off);
+    const BF64PakRegistry *reg = pak_reg_ptr();
+    int rc = entry(reg, dev_id);
+    kbd_flush();
+    if (out_rc) *out_rc = rc;
+    return true;
+}
+
+static void put_hex24(uint32_t v) {
+    static const char hex[] = "0123456789ABCDEF";
+    char buf[9];
+    buf[0] = '0'; buf[1] = 'x';
+    for (int i = 0; i < 6; i++) {
+        buf[2 + i] = hex[(v >> (20 - i * 4)) & 0xFU];
+    }
+    buf[8] = 0;
+    vga_shell_puts(buf);
+}
+
+void cmd_paks(const char *arg) {
+    arg = arg ? pak_skip_spaces(arg) : "";
+
+    /* PAKS CLEAR -> unload all dynamic .pak DLLs */
+    if (k_strcasecmp(arg, "CLEAR") == 0) {
+        int removed = 0;
+        for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+            if (s_slots[i].used && (s_slots[i].flags & PAK_FLAG_DYNAMIC)) {
+                char tmp[16];
+                k_memcpy(tmp, s_slots[i].name, 16);
+                if (pak_reg_unload(tmp) == 0) removed++;
+            }
+        }
+        vga_shell_puts("UNLOADED ");
+        vga_shell_put_u32((uint32_t)removed);
+        vga_shell_puts(" DYNAMIC PAK(S).\n");
+        return;
+    }
+
+    /* PAKS UNLOAD <name> -> unload one dynamic .pak DLL */
+    if (k_toupper(arg[0]) == 'U' && k_toupper(arg[1]) == 'N' &&
+        k_toupper(arg[2]) == 'L' && k_toupper(arg[3]) == 'O' &&
+        k_toupper(arg[4]) == 'A' && k_toupper(arg[5]) == 'D' &&
+        (arg[6] == ' ' || arg[6] == 0)) {
+        const char *nm = pak_skip_spaces(arg + 6);
+        if (!*nm) { vga_shell_puts("\n?SYNTAX ERROR"); return; }
+        int rc = pak_reg_unload(nm);
+        if (rc == 0) {
+            vga_shell_puts("UNLOADED ");
+            vga_shell_puts(nm);
+            vga_shell_putchar('\n');
+        } else if (rc == -2) {
+            vga_shell_puts("\n?CANNOT UNLOAD STATIC PAK");
+        } else {
+            vga_shell_puts("\n?PAK NOT FOUND ERROR");
+        }
+        return;
+    }
+
+    if (*arg != 0) {
+        vga_shell_puts("\n?SYNTAX ERROR");
+        return;
+    }
+
+    vga_shell_puts("REGISTERED PAK MODULES (@ 0x000600):\n");
+    for (int i = 0; i < PAK_REG_MAX_SLOTS; i++) {
+        if (!s_slots[i].used) continue;
+        vga_shell_puts("  ");
+        vga_shell_puts(s_slots[i].name);
+        int pad = 16 - (int)k_strlen(s_slots[i].name);
+        while (pad-- > 0) vga_shell_putchar(' ');
+        if (s_slots[i].flags & PAK_FLAG_DYNAMIC) {
+            vga_shell_puts("[DYNAMIC] ");
+            put_hex24(s_slots[i].load_base);
+            vga_shell_puts("  ABI v");
+        } else {
+            vga_shell_puts("[STATIC]  KERNEL    ABI v");
+        }
+        vga_shell_put_u32(s_slots[i].abi_ver);
+        vga_shell_putchar('\n');
+    }
+}

@@ -1,0 +1,19 @@
+#include "../bf64.h"
+
+/* =========================================================================
+ * timing.pak - Calibrated PIT Channel 2 Millisecond Delay Pack
+ * ========================================================================= */
+
+void k_delay_ms(uint32_t ms) {
+    /* Calibrated via PIT Channel 2 one-shot / status polling (~1ms per loop) */
+    for (uint32_t m = 0; m < ms; m++) {
+        outb(0x43, 0xB0);           /* Ch2, lobyte/hibyte, mode 0 */
+        outb(0x42, 0xA9);           /* 1193 ticks ~= 1.0 ms */
+        outb(0x42, 0x04);
+        uint8_t spk = inb(0x61);
+        outb(0x61, (uint8_t)((spk & 0xFD) | 0x01));
+        for (uint32_t guard = 0; guard < 100000U; guard++) {
+            if (inb(0x61) & 0x20) break;
+        }
+    }
+}

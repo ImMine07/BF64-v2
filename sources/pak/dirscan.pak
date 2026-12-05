@@ -1,0 +1,47 @@
+#include "../bf64.h"
+
+/* =========================================================================
+ * dirscan.pak - BF64FS Shared 16 KB Directory Chunk Cache & Scanner Pack
+ * ========================================================================= */
+
+static uint8_t s_pak_dir_buf[512 * 32];
+
+uint8_t *pak_dir_buf(void) {
+    return s_pak_dir_buf;
+}
+
+bool pak_dir_read_chunk(uint8_t dev_id, uint32_t base_lba, uint32_t dsec_start,
+                        uint32_t total_dsecs, uint32_t *out_loaded) {
+    uint32_t rem = total_dsecs - dsec_start;
+    uint8_t max_b = (dev_id >= MAX_ATA_DRIVES) ? 8 : 32;
+    uint8_t cnt = (rem > max_b) ? max_b : (uint8_t)rem;
+    if (!fs_blk_read(dev_id, base_lba + 1U + dsec_start, cnt, s_pak_dir_buf)) return false;
+    *out_loaded = cnt;
+    return true;
+}
+
+int pak_dir_scan(uint8_t dev_id, uint32_t base_lba, uint16_t max_slots,
+                 bool check_esc, pak_dir_cb_t cb, void *ctx) {
+    uint32_t total_dsecs = ((uint32_t)max_slots + 31U) >> 5;
+    uint32_t dsec = 0;
+    uint32_t slot_idx = 0;
+
+    while (dsec < total_dsecs) {
+        if (check_esc && kbd_check_esc()) return PAK_DIR_BREAK;
+        uint32_t loaded = 0;
+        if (!pak_dir_read_chunk(dev_id, base_lba, dsec, total_dsecs, &loaded)) {
+            return PAK_DIR_IOERR;
+        }
+        uint32_t ents = loaded << 5;
+        for (uint32_t i = 0; i < ents && slot_idx < max_slots; i++, slot_idx++) {
+            uint32_t rel_sec = i >> 5;
+            const uint8_t *sec512 = s_pak_dir_buf + (rel_sec << 9);
+            const uint8_t *ent = s_pak_dir_buf + (i << 4);
+            if (!cb((uint16_t)(slot_idx + 1U), ent, dsec + rel_sec, sec512, ctx)) {
+                return PAK_DIR_STOP;
+            }
+        }
+        dsec += loaded;
+    }
+    return PAK_DIR_OK;
+}

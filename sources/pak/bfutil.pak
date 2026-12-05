@@ -1,0 +1,34 @@
+#include "../bf64.h"
+
+/* =========================================================================
+ * bfutil.pak - Brainfuck Operator & Interactive Input Pack
+ * ========================================================================= */
+
+bool pak_is_bf_op(char c) {
+    return c == '+' || c == '-' || c == '>' || c == '<' ||
+           c == '.' || c == ',' || c == '[' || c == ']';
+}
+
+bool pak_has_bf_op(const char *s) {
+    while (*s) {
+        if (pak_is_bf_op(*s++)) return true;
+    }
+    return false;
+}
+
+/* Read one printable/control ASCII character for Brainfuck ',' opcode.
+ * Echoes the character; returns false if user pressed ESC (BREAK). */
+bool pak_bf_read_input_char(uint8_t *out_ch) {
+    uint16_t k;
+    do {
+        k = kbd_getkey();
+        if (k == KEY_ESC) {
+            vga_shell_puts("\nBREAK");
+            return false;
+        }
+    } while (k >= 0x100 || k == 0);
+    if (k == '\r') k = '\n';
+    *out_ch = (uint8_t)k;
+    vga_shell_putchar((char)k);
+    return true;
+}

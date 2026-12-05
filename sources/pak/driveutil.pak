@@ -1,0 +1,48 @@
+#include "../bf64.h"
+
+/* =========================================================================
+ * driveutil.pak - Drive Mapping, Summary Formatter & Entry Name Pack
+ * ========================================================================= */
+
+uint8_t pak_drive_slot_to_dev_id(int idx) {
+    if (idx == 0) return DEV_FLOPPY_A;
+    if (idx == 1) return DEV_FLOPPY_B;
+    return (uint8_t)(idx - 2);
+}
+
+void pak_format_drive_summary(const DriveInfo *di, char *out, int max_len) {
+    int pos = 0;
+    out[0] = 0;
+    pak_sb_char(out, &pos, max_len, di->letter);
+    pak_sb_append(out, &pos, max_len, ": ");
+
+    if (di->is_bf64app) {
+        pak_sb_append(out, &pos, max_len, "BF64APP: ");
+        pak_sb_append(out, &pos, max_len, di->app_title[0] ? di->app_title : "32-bit App");
+        pak_sb_append(out, &pos, max_len, " (");
+        pak_sb_u32(out, &pos, max_len, di->total_sectors >> 1);
+        pak_sb_append(out, &pos, max_len, "KB)");
+    } else if (di->is_bf64exec) {
+        pak_sb_append(out, &pos, max_len, "BF64EXEC DISK (");
+        pak_sb_u32(out, &pos, max_len, di->total_sectors >> 1);
+        pak_sb_append(out, &pos, max_len, "KB)");
+    } else if (!di->formatted) {
+        pak_sb_append(out, &pos, max_len, "UNFORMATTED (");
+        pak_sb_u32(out, &pos, max_len, di->total_sectors >> 1);
+        pak_sb_append(out, &pos, max_len, "KB)");
+    } else {
+        pak_sb_u32(out, &pos, max_len, (uint32_t)di->used_slots << 4);
+        pak_sb_char(out, &pos, max_len, '/');
+        pak_sb_u32(out, &pos, max_len, (uint32_t)di->max_slots << 4);
+        pak_sb_append(out, &pos, max_len, "KB (");
+        pak_sb_u32(out, &pos, max_len, di->used_slots);
+        pak_sb_char(out, &pos, max_len, '/');
+        pak_sb_u32(out, &pos, max_len, di->max_slots);
+        pak_sb_char(out, &pos, max_len, ')');
+    }
+}
+
+void pak_extract_entry_name(const uint8_t *ent, char out13[13]) {
+    k_memcpy(out13, ent + 1, 12);
+    out13[12] = 0;
+}
