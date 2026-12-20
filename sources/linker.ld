@@ -6,6 +6,7 @@ SECTIONS
 
     .text : ALIGN(16) {
         *(.text.entry)
+        *(.rodata.bf64_ver)
         *(.text*)
     }
 

@@ -82,7 +82,7 @@ typedef struct __attribute__((packed)) {
 typedef struct BF64PakRegistry_s {
     uint32_t magic;         /* BF64_PAK_REG_MAGIC */
     uint32_t abi_version;   /* BF64_PAK_ABI_VER */
-    uint32_t os_version;    /* 0x020100 (v2.1) */
+    uint32_t os_version;    /* 0x020200 (v2.2) */
     uint32_t pak_count;
     const void *(*get)(const char *name);
     int         (*reg)(const char *name, const void *api, uint32_t abi_ver, uint32_t flags);

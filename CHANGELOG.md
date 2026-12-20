@@ -4,6 +4,26 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
 
 ---
 
+## [b2.2] - 2026-12-20 (Build 2026.00015)
+
+### Added (신규 기능)
+- **버전 및 빌드 번호 체계 (`sources/bf64.h`, `sources/linker.ld`, `sources/kernel.c`)**
+  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00015)"`) 도입.
+  - `kernel.bin` 첫 섹터(`.rodata.bf64_ver`)에 `BFVR` 버전 스탬프 내장.
+- **파일 소유권(`SYSTEM`/`USER`) 및 확장자 규칙 (`sources/bf64fs.c`)**
+  - `SYSTEM` 파일에 대한 `SAVE`/`RENAME`/`DEL`/`LOAD`/`RUN` 접근을 `?ACCESS DENIED (SYSTEM FILE)`로 통일 차단.
+  - 마지막 `.` 기준 대소문자 무시 확장자 파싱 (`SAVE` 입력 그대로 저장, `DIR`에서 `SYSTEM`→`SYS` / 확장자 있음→확장자 출력 / 없음→공백).
+- **`RENAME` 명령어 (`sources/bf64fs.c`, `sources/kernel.c`)**
+  - `RENAME C:OLD C:NEW` 및 `RENAME C:OLD NEW` 지원, 데이터 클러스터 복사 없이 BFFS 디렉터리 엔트리 파일명만 인플레이스 수정.
+- **`RUN X:FILE.EXT` 및 `.BFC` 3-Pass IR 캐시 (`sources/bf64fs.c`, `sources/bf_vm.c`, `sources/tui.c`)**
+  - 확장자 검증(없음→`?EXTENSION REQUIRED`, `.BF` 외→`?UNSUPPORTED FILE TYPE`) 후 `.BF` 파일 직접 실행.
+  - `SETTINGS` → `Interpreter Engine`에 `BFC Cache` 옵션 추가(`OSCFG` 슈퍼블록 `0x48` 영구 저장, 기본값은 Optimize=ON / Classic=OFF).
+  - `HELLO.BF` → `HELLO.BFC`(`USER` 소유, `BFC1` 헤더 + FNV-1a 체크섬 + 3-Pass IR 덤프) 캐시 로드/덮어쓰기 지원(캐시 저장 실패 시에도 정상 실행).
+- **Setup 기존 OS 버전 감지 및 조건부 업그레이드 (`sources/bf64fs.c`, `sources/tui.c`)**
+  - 설치된 `BF64.SYS` 또는 레거시 시스템 영역에서 `BFVR` 스탬프를 직접 읽어 `Upgrade` / `Repair` / 상위 버전 시 업그레이드 비활성 처리.
+
+---
+
 ## [v2.1] - 2026-12-20
 
 ### Added (신규 기능)
