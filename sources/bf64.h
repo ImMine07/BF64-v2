@@ -38,13 +38,16 @@
 
 #define BFFS_CLUSTER_SECS   8U          /* 4096 bytes per cluster */
 #define BFFS_CLUSTER_BYTES  4096U
-#define BFFS_NAME_MAX       24U
+#define BFFS_NAME_MAX       24U         /* Base filename max (excluding extension) */
+#define BFFS_EXT_MAX        8U          /* Extension max (excluding dot, stored at +0x28) */
 #define BFFS_DIR_ENT_SIZE   64U         /* 8 entries per 512 B sector */
 #define BFFS_CLUST_FREE     0x00000000U
 #define BFFS_CLUST_EOF      0xFFFFFFFFU
 #define BFFS_FLAG_UNIFIED   0x01U       /* Unified bootable BFFS volume (BF64.SYS inside BFFS) */
 #define BFFS_ATTR_BF        0x01U       /* User file */
 #define BFFS_ATTR_SYS       0x02U       /* Protected OS system file (BF64.SYS) */
+#define BFFS_SYS_BASE       "BF64"
+#define BFFS_SYS_EXT        "SYS"
 #define BFFS_SYS_FILENAME   "BF64.SYS"
 #define BFFS_SYS_BYTES      (P1_SECTORS * 512U) /* 65536 B = 16 clusters (512B stage2 + kernel) */
 
@@ -230,9 +233,9 @@ bool fs_uninstall_hdd(void (*phase_cb)(const char *msg));
 int  fs_detect_existing_c(uint32_t *p1_lba, uint32_t *p1_cnt, uint32_t *p2_lba, uint8_t *out_fs_type);
 bool fs_detect_installed_ver(int exist, uint32_t p1_lba, Bf64VerStamp *out_ver);
 int  bf64_ver_cmp(const Bf64VerStamp *a, const Bf64VerStamp *b);
-bool fs_bfc_load(const DriveInfo *di, const char *bfc_name, BfcHeader *out_hdr,
+bool fs_bfc_load(const DriveInfo *di, const char *bfc_base, BfcHeader *out_hdr,
                  void *ir_buf, uint32_t max_ir_bytes);
-bool fs_bfc_save(const DriveInfo *di, const char *bfc_name, const BfcHeader *hdr,
+bool fs_bfc_save(const DriveInfo *di, const char *bfc_base, const BfcHeader *hdr,
                  const void *ir_buf, uint32_t ir_bytes);
 void cmd_dir_all(void);
 void cmd_dir_drive(char ltr);
@@ -245,7 +248,7 @@ void cmd_run_file(const char *arg);
 /* bf_vm.c */
 void exec_bf(const char *src);
 void exec_bf_cached(const char *src, uint32_t src_size, uint32_t src_checksum,
-                    const DriveInfo *di, const char *bfc_name);
+                    const DriveInfo *di, const char *bfc_base);
 
 /* tui.c */
 void tui_draw_base(const char *win_title, const char *status);

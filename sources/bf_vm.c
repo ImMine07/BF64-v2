@@ -367,17 +367,17 @@ void exec_bf(const char *src) {
 }
 
 void exec_bf_cached(const char *src, uint32_t src_size, uint32_t src_checksum,
-                    const DriveInfo *di, const char *bfc_name) {
+                    const DriveInfo *di, const char *bfc_base) {
     if (g_vm_opt_mode == 0) {
         exec_bf_manual(src);
         return;
     }
 
     bool use_cache = (g_bfc_cache_mode != 0 && di && di->fs_type == FS_BFFS &&
-                      bfc_name && bfc_name[0] != 0);
+                      bfc_base && bfc_base[0] != 0);
     if (use_cache) {
         BfcHeader hdr;
-        if (fs_bfc_load(di, bfc_name, &hdr, s_ir, sizeof(s_ir)) &&
+        if (fs_bfc_load(di, bfc_base, &hdr, s_ir, sizeof(s_ir)) &&
             hdr.magic == BFC_MAGIC &&
             hdr.version == BFC_VERSION &&
             hdr.src_size == src_size &&
@@ -408,7 +408,7 @@ void exec_bf_cached(const char *src, uint32_t src_size, uint32_t src_checksum,
         hdr.src_checksum = src_checksum;
         hdr.op_count     = op_cnt;
         /* Ignore cache write failure (disk full / I/O error): RUN still executes normally */
-        (void)fs_bfc_save(di, bfc_name, &hdr, s_ir, op_cnt * (uint32_t)sizeof(BfOp));
+        (void)fs_bfc_save(di, bfc_base, &hdr, s_ir, op_cnt * (uint32_t)sizeof(BfOp));
     }
     exec_bf_opt();
 }
