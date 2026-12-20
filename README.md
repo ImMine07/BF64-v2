@@ -59,6 +59,7 @@ BF64-v2/
 │   ├── tools/build_img.py                               # 이미지 조립 및 헤더 패치 도구
 │   └── Makefile, linker.ld                              # 빌드 스크립트
 ├── LICENSE
+├── CHANGELOG.md
 └── README.md
 ```
 
@@ -66,6 +67,7 @@ BF64-v2/
 
 ## 문서
 
+- [CHANGELOG.md](CHANGELOG.md) — 버전별 주요 변경 이력 (v2.0 ~ v2.1)
 - [documents/USER_MANUAL.md](documents/USER_MANUAL.md) — 설치, 업그레이드/변환(`CONVERT`), 쉘 명령어, Brainfuck 튜토리얼, 텍스트 에디터 사용법
 - [documents/TECHNICAL_SPEC.md](documents/TECHNICAL_SPEC.md) — 메모리 맵, 드라이버, BFFS v1 / 레거시 BF64FS, VM, `.pak` ABI 기술 명세
 - [documents/ARCHITECTURE.md](documents/ARCHITECTURE.md) — 하이브리드 `.pak` 아키텍처 요약

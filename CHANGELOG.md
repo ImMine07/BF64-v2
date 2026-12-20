@@ -1,0 +1,43 @@
+# Changelog
+
+BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
+
+---
+
+## [v2.1] - 2026-12-20
+
+### Added (신규 기능)
+- **BFFS v1 파일 시스템 (`sources/bf64fs.c`, `sources/bf64.h`)**
+  - **4 KB 클러스터 (8 섹터)** 기반 32비트 연결리스트(Next-Cluster Table / FAT) 동적 할당 엔진 도입.
+  - 파일명 최대 길이를 16자 → **24자**로 확장하고, 64 B 루트 디렉터리 엔트리(속성 플래그 `BFFS_ATTR_BF` / `BFFS_ATTR_SYS`) 도입.
+  - **시스템 + 데이터 통합 디스크**: 단일 활성 `0xBF` 파티션에 보호된 시스템 파일 `BF64.SYS` (64 KB = 16 클러스터)와 사용자 프로그램이 공존.
+  - BFFS 전용 Quick/Full 포맷 및 클러스터 체인 조각모음(`DEFRAG`) 구현.
+- **듀얼 모드 HDD MBR (`sources/mbr.S`)**
+  - 파티션 1 첫 섹터 매직(`"BFFS"`)을 자동 판별하여 통합 BFFS 볼륨에서는 `BF64.SYS`의 FAT 클러스터 체인을 따라 부팅하고, 기존 레거시 2-파티션 볼륨에서는 원시 Stage 2 + 커널을 부팅하도록 지원.
+- **레거시 BF64FS 하위 호환 및 무손실 마이그레이션 (`sources/bf64fs.c`, `sources/tui.c`, `sources/kernel.c`)**
+  - 기존 BF64FS v2 볼륨을 읽기 전용(`BF64FS[RO]`, `DIR`/`LOAD`)으로 자동 인식.
+  - Setup 업그레이드 과정에서 레거시 볼륨을 통합 BFFS v1으로 변환할지(Y/N) 선택 가능.
+  - 쉘 명령어 **`CONVERT [X:]`** 및 TUI 변환 유틸리티(`tui_launch_convert`) 추가.
+
+### Changed (개선 및 변경)
+- **빌드 최적화 (`sources/Makefile`)**: 기본 커널 컴파일 옵션을 `-Os`로 전환하고 성능 핵심 모듈(`bf_vm.c`, `ata.c`)에만 `-O2`를 유지하여 `kernel.bin` 크기를 58,596 B → **57,348 B** (여유 7,676 B)로 절감.
+- **시스템 표시 및 버전 갱신**:
+  - `BF64PakRegistry.os_version`을 `0x020100` (v2.1)으로 갱신 (`sources/pak/pak_abi.h`, `sources/pak/pakreg.pak`).
+  - POST 메시지, 쉘 배너(`sources/vga.c`), `VER`/`SYSINFO` 출력(`sources/kernel.c`), 드라이브 요약 표시(`sources/pak/driveutil.pak`), 외부 텍스트 에디터(`sources/apps/bf64_edit.c`), Stage 2 헤더(`sources/stage2.S`)를 v2.1 및 BFFS 기준으로 정리.
+- **저장소 및 문서 정비**:
+  - `sources/tool/build_img.py` → `sources/tools/build_img.py`로 경로 통일 (`Makefile` 기준).
+  - `.gitignore` 추가 및 자동 생성되는 빌드 산출물(`mbr_data.c`, `rm16_data.c`, `bf64_edit.img`) 추적 해제.
+  - `README.md`, `documents/ARCHITECTURE.md`, `documents/TECHNICAL_SPEC.md`, `documents/USER_MANUAL.md`를 v2.1 / BFFS v1 기준으로 동기화.
+
+---
+
+## [v2.0] - 2026-12-05
+
+### Added (초기 릴리스)
+- **32비트 플랫 보호 모드 커널 & 2-Phase POST**: 16비트 리얼 모드 점검(`stage2.S`) 후 32비트 보호 모드 전환(`entry.S`, `kernel.c`), `BootInfo` 전달 및 RAM 무결성 검사.
+- **통합 스토리지 드라이버 (`A:`..`Z:`)**: 82077AA FDC(ISA DMA Ch2 핫플러그), IDE(ATA PIO), SATA(PCI AHCI MMIO + 16 KB DMA).
+- **BF64FS v2 파일 시스템**: 16 KB 고정 슬롯, 16 KB 디렉터리 청크 캐시(`pak/dirscan.pak`), Quick/Full 포맷, 온라인 조각모음, `OSCFG` 영구 설정 저장, v1.3 하위 호환.
+- **듀얼 Brainfuck VM (`sources/bf_vm.c`)**: Classic(1:1 인터프리터) 및 Optimize(3-Pass IR 최적화 엔진), 32 KB 원형 테이프.
+- **C64 스타일 쉘 및 내장 TUI**: 줄 번호 에디터, 8단계 명령어 히스토리(`UP`/`DOWN`/`ESC`), `VER`/`SYSINFO`/`HELP`/`SETTINGS`/`FORMAT`/`DEFRAG`, 6페이지 Setup Tour 및 설치/업그레이드/제거 프로그램.
+- **하이브리드 정적 + 동적 `.pak` 아키텍처 & 32비트 외부 앱 (`bf64app1`)**: 고정 레지스트리(`0x00000600`), 정적 내보내기 `.pak` 8종, 동적 DLL(`PAK1`) 로드/언로드(`PAKS`), 외부 32비트 텍스트 에디터(`apps/bf64_edit.c` + `apps/editstat.pak`).
+- **호환성 및 전원 관리**: 32→16비트 트램펄린(`rm16_tramp.S`) 기반 `bf64exec` 체인로드 및 3단계 전원 종료(ACPI S5 → VM 포트 → BIOS APM 1.2).
