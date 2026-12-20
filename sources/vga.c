@@ -4,9 +4,14 @@
 #define VGA_ROWS 25
 
 static volatile uint16_t *const VGA_MEM = (volatile uint16_t *)0x000B8000U;
-static int     s_row = 0;
-static int     s_col = 0;
-static uint8_t s_attr = SHELL_CLASSIC_ATTR;
+static int  s_row = 0;
+static int  s_col = 0;
+static bool s_con_black = false;
+
+static uint8_t shell_cur_attr(void) {
+    if (s_con_black) return CON_TEXT;
+    return (g_shell_mode == 0) ? SHELL_CLASSIC_ATTR : SHELL_EXT_ATTR;
+}
 
 void vga_cursor_enable(bool on) {
     if (on) {
@@ -101,16 +106,16 @@ void vga_init_console_black(void) {
     vga_cursor_enable(false);
     s_row = 0;
     s_col = 0;
-    s_attr = CON_TEXT;
+    s_con_black = true;
 }
 
 void vga_shell_reset_attr(void) {
-    s_attr = (g_shell_mode == 0) ? SHELL_CLASSIC_ATTR : SHELL_EXT_ATTR;
+    s_con_black = false;
 }
 
 void vga_init_shell(void) {
-    vga_shell_reset_attr();
-    vga_fill_rect(0, 0, VGA_ROWS - 1, VGA_COLS - 1, ' ', s_attr);
+    s_con_black = false;
+    vga_fill_rect(0, 0, VGA_ROWS - 1, VGA_COLS - 1, ' ', shell_cur_attr());
     s_row = 0;
     s_col = 0;
     vga_cursor_enable(true);
@@ -123,7 +128,7 @@ static void shell_scroll(void) {
     for (int i = 0; i < ((VGA_ROWS - 1) * VGA_COLS) / 2; i++) {
         dst[i] = src[i];
     }
-    uint16_t blank = ((uint16_t)s_attr << 8) | ' ';
+    uint16_t blank = ((uint16_t)shell_cur_attr() << 8) | ' ';
     uint32_t pair = (uint32_t)blank | ((uint32_t)blank << 16);
     volatile uint32_t *last = (volatile uint32_t *)(VGA_MEM + (VGA_ROWS - 1) * VGA_COLS);
     for (int i = 0; i < VGA_COLS / 2; i++) {
@@ -140,7 +145,7 @@ static void shell_putc_raw(char c) {
         s_row++;
         if (s_row >= VGA_ROWS) shell_scroll();
     } else {
-        VGA_MEM[s_row * VGA_COLS + s_col] = ((uint16_t)s_attr << 8) | (uint8_t)c;
+        VGA_MEM[s_row * VGA_COLS + s_col] = ((uint16_t)shell_cur_attr() << 8) | (uint8_t)c;
         s_col++;
         if (s_col >= VGA_COLS) {
             s_col = 0;
@@ -185,7 +190,7 @@ void vga_shell_backspace(void) {
         s_row--;
         s_col = VGA_COLS - 1;
     }
-    VGA_MEM[s_row * VGA_COLS + s_col] = ((uint16_t)s_attr << 8) | ' ';
+    VGA_MEM[s_row * VGA_COLS + s_col] = ((uint16_t)shell_cur_attr() << 8) | ' ';
     vga_cursor_set(s_row, s_col);
 }
 

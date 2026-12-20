@@ -16,7 +16,7 @@ const Bf64VerStamp g_bf64_ver_stamp __attribute__((section(".rodata.bf64_ver"), 
 BootInfo g_boot_info;
 uint8_t  g_vm_opt_mode    = 0;      /* 0 = Classic (default), 1 = Optimize (+ .BFC cache) */
 uint8_t  g_shell_mode     = 0;      /* 0 = Classic Blue (default), 1 = Extended B/W */
-char     g_cur_drive      = 'C';    /* Current working drive (default C:) */
+char     g_cur_drive      = 0;      /* Current working drive (set to 'C' in kernel_main) */
 uint8_t  g_prog_ram[PROG_RAM_SIZE];
 uint8_t  g_exec_buf[EXEC_BUF_SIZE];
 uint8_t  g_tape[TAPE_SIZE];
