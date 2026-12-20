@@ -4,11 +4,11 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
 
 ---
 
-## [b2.2] - 2026-12-20 (Build 2026.00018)
+## [b2.2] - 2026-12-20 (Build 2026.00019)
 
 ### Added (신규 기능)
 - **버전 및 빌드 번호 체계 (`sources/bf64.h`, `sources/linker.ld`, `sources/kernel.c`)**
-  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00018)"`) 도입.
+  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00019)"`) 도입.
   - `kernel.bin` 첫 섹터(`.rodata.bf64_ver`)에 `BFVR` 버전 스탬프 내장.
 - **파일 소유권(`SYSTEM`/`USER`) 및 확장자 분리 저장 (`sources/bf64fs.c`)**
   - `SYSTEM` 파일에 대한 `SAVE`/`RENAME`/`DEL`/`LOAD`/`RUN` 접근을 `?ACCESS DENIED (SYSTEM FILE)`로 통일 차단.
@@ -25,6 +25,11 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
   - `HELLO.BF` → `HELLO.BFC`(`USER` 소유, `BFC1` 헤더 + FNV-1a 체크섬 + 3-Pass IR 덤프) 캐시 로드/덮어쓰기 지원(캐시 저장 실패 시에도 정상 실행).
 - **Setup 기존 OS 버전 감지 및 조건부 업그레이드 (`sources/bf64fs.c`, `sources/tui.c`)**
   - 설치된 `BF64.SYS` 또는 레거시 시스템 영역에서 `BFVR` 스탬프를 직접 읽어 `Upgrade` / `Repair` / 상위 버전 시 업그레이드 비활성 처리.
+
+### Fixed (버그 수정 및 안정화)
+- **VirtualBox 트리플 폴트 방지 (`sources/Makefile`, `sources/bf64fs.c`)**
+  - `Build 2026.00018`에서 임시 도입했던 `-fomit-frame-pointer` / `--gc-sections` 빌드 옵션을 제거하여 안정 동작이 확인된 `Build 2026.00017`과 동일한 컴파일·링크 옵션으로 복원.
+  - BFFS/BFC 2-part 클러스터 읽기·쓰기 로직(`bffs_write_file_2part`, `bffs_read_file_2part`)을 공용화하여 안전 옵션에서도 `kernel.bin` 크기 한도(65,024 B) 이내로 유지.
 
 ---
 

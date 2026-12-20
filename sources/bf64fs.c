@@ -489,85 +489,38 @@ static bool bffs_write_dir_entry(const DriveInfo *di, int ent_idx, const uint8_t
     return blk_write(di->ata_idx, sec_lba, 1, s_sec);
 }
 
-static bool bffs_write_file(const DriveInfo *di, const char *base, const char *ext,
-                            const uint8_t *data, uint32_t size_bytes) {
+static bool bffs_write_file_2part(const DriveInfo *di, const char *base, const char *ext,
+                                  uint8_t attr, const uint8_t *p1, uint32_t len1,
+                                  const uint8_t *p2, uint32_t len2,
+                                  void (*progress_cb)(uint32_t cur, uint32_t tot),
+                                  uint32_t *out_head) {
     bffs_fat_invalidate();
     int free_idx = -1;
     uint8_t old_ent[BFFS_DIR_ENT_SIZE];
     int found = bffs_find_entry(di, base, ext, false, &free_idx, old_ent);
     if (found == -2) return false;
+    if (found >= 0 && attr != BFFS_ATTR_SYS && (old_ent[1] & BFFS_ATTR_SYS)) return false;
 
     int target = (found >= 0) ? found : free_idx;
     if (target < 0) return false;
 
-    uint32_t need = (size_bytes == 0) ? 1U : ((size_bytes + BFFS_CLUSTER_BYTES - 1U) >> 12);
-    uint32_t old_clusters = (found >= 0) ? pak_rd32(old_ent + 0x0C) : 0U;
-    uint32_t avail = bffs_count_free_clusters(di) + old_clusters;
-    if (need > avail) return false;
-
-    if (found >= 0) {
-        if (!bffs_free_chain(di, pak_rd32(old_ent + 0x04))) return false;
-    }
-
-    uint32_t head = 0, prev = 0, hint = 1;
-    for (uint32_t i = 0; i < need; i++) {
-        uint32_t cl = bffs_alloc_cluster(di, hint);
-        if (cl == 0) {
-            if (head) bffs_free_chain(di, head);
-            bffs_fat_flush();
-            return false;
-        }
-        if (head == 0) head = cl;
-        else if (!bffs_fat_set(di->ata_idx, di->fat_lba, prev, cl)) return false;
-        prev = cl;
-        hint = cl + 1U;
-
-        uint32_t off = i * BFFS_CLUSTER_BYTES;
-        uint32_t chunk = (off < size_bytes) ? (size_bytes - off) : 0U;
-        if (chunk > BFFS_CLUSTER_BYTES) chunk = BFFS_CLUSTER_BYTES;
-        k_memset(s_slot_buf, 0, BFFS_CLUSTER_BYTES);
-        if (chunk > 0) k_memcpy(s_slot_buf, data + off, chunk);
-        uint32_t cl_lba = di->data_lba + (cl - 1U) * BFFS_CLUSTER_SECS;
-        if (!blk_write(di->ata_idx, cl_lba, BFFS_CLUSTER_SECS, s_slot_buf)) return false;
-    }
-    if (!bffs_fat_flush()) return false;
-
-    uint8_t ent[BFFS_DIR_ENT_SIZE];
-    k_memset(ent, 0, sizeof(ent));
-    ent[0] = 1;
-    ent[1] = BFFS_ATTR_BF;
-    pak_wr32(ent + 0x04, head);
-    pak_wr32(ent + 0x08, size_bytes);
-    pak_wr32(ent + 0x0C, need);
-    bffs_store_name_ext(ent, base, ext);
-    if (!bffs_write_dir_entry(di, target, ent)) return false;
-    blk_flush(di->ata_idx);
-    return true;
-}
-
-/* Write protected OS image BF64.SYS ([512B stage2] + [65024B kernel] = 16 clusters) into BFFS */
-static bool bffs_write_sys_file(const DriveInfo *di, const uint8_t *stage2_512, const uint8_t *kernel_buf,
-                                void (*progress_cb)(uint32_t cur, uint32_t tot)) {
-    bffs_fat_invalidate();
-    int free_idx = -1;
-    uint8_t old_ent[BFFS_DIR_ENT_SIZE];
-    int found = bffs_find_entry(di, BFFS_SYS_BASE, BFFS_SYS_EXT, false, &free_idx, old_ent);
-    if (found == -2) return false;
-    int target = (found >= 0) ? found : free_idx;
-    if (target < 0) return false;
-
-    uint32_t need = BFFS_SYS_BYTES >> 12; /* 16 clusters */
+    uint32_t total_sz = len1 + len2;
+    uint32_t need = (total_sz == 0) ? 1U : ((total_sz + BFFS_CLUSTER_BYTES - 1U) >> 12);
     uint32_t old_clusters = (found >= 0) ? pak_rd32(old_ent + 0x0C) : 0U;
     if (need > bffs_count_free_clusters(di) + old_clusters) return false;
-    if (found >= 0 && !bffs_free_chain(di, pak_rd32(old_ent + 0x04))) return false;
 
-    uint32_t head = 0, prev = 0, hint = 1;
+    if (found >= 0) {
+        uint32_t oh = pak_rd32(old_ent + 0x04);
+        if (oh >= 1U && !bffs_free_chain(di, oh)) return false;
+    }
+
+    uint32_t head = 0, prev = 0, hint = 1, written = 0;
     if (progress_cb) progress_cb(0, need);
     for (uint32_t i = 0; i < need; i++) {
         uint32_t cl = bffs_alloc_cluster(di, hint);
         if (cl == 0) {
-            if (head) bffs_free_chain(di, head);
-            bffs_fat_flush();
+            if (head) (void)bffs_free_chain(di, head);
+            (void)bffs_fat_flush();
             return false;
         }
         if (head == 0) head = cl;
@@ -575,11 +528,21 @@ static bool bffs_write_sys_file(const DriveInfo *di, const uint8_t *stage2_512, 
         prev = cl;
         hint = cl + 1U;
 
-        if (i == 0) {
-            k_memcpy(s_slot_buf, stage2_512, 512);
-            k_memcpy(s_slot_buf + 512, kernel_buf, BFFS_CLUSTER_BYTES - 512U);
-        } else {
-            k_memcpy(s_slot_buf, kernel_buf + (i * BFFS_CLUSTER_BYTES - 512U), BFFS_CLUSTER_BYTES);
+        k_memset(s_slot_buf, 0, BFFS_CLUSTER_BYTES);
+        uint32_t chunk = (written < total_sz) ? (total_sz - written) : 0U;
+        if (chunk > BFFS_CLUSTER_BYTES) chunk = BFFS_CLUSTER_BYTES;
+        uint32_t pos = 0;
+        if (chunk > 0 && written < len1) {
+            uint32_t r1 = len1 - written;
+            uint32_t c1 = (chunk < r1) ? chunk : r1;
+            k_memcpy(s_slot_buf, p1 + written, c1);
+            pos     += c1;
+            written += c1;
+        }
+        if (pos < chunk) {
+            uint32_t c2 = chunk - pos;
+            k_memcpy(s_slot_buf + pos, p2 + (written - len1), c2);
+            written += c2;
         }
         uint32_t cl_lba = di->data_lba + (cl - 1U) * BFFS_CLUSTER_SECS;
         if (!blk_write(di->ata_idx, cl_lba, BFFS_CLUSTER_SECS, s_slot_buf)) return false;
@@ -590,12 +553,31 @@ static bool bffs_write_sys_file(const DriveInfo *di, const uint8_t *stage2_512, 
     uint8_t ent[BFFS_DIR_ENT_SIZE];
     k_memset(ent, 0, sizeof(ent));
     ent[0] = 1;
-    ent[1] = BFFS_ATTR_SYS;
+    ent[1] = attr;
     pak_wr32(ent + 0x04, head);
-    pak_wr32(ent + 0x08, BFFS_SYS_BYTES);
+    pak_wr32(ent + 0x08, total_sz);
     pak_wr32(ent + 0x0C, need);
-    bffs_store_name_ext(ent, BFFS_SYS_BASE, BFFS_SYS_EXT);
+    bffs_store_name_ext(ent, base, ext);
     if (!bffs_write_dir_entry(di, target, ent)) return false;
+    if (out_head) *out_head = head;
+    blk_flush(di->ata_idx);
+    return true;
+}
+
+static bool bffs_write_file(const DriveInfo *di, const char *base, const char *ext,
+                            const uint8_t *data, uint32_t size_bytes) {
+    return bffs_write_file_2part(di, base, ext, BFFS_ATTR_BF, data, size_bytes, NULL, 0, NULL, NULL);
+}
+
+/* Write protected OS image BF64.SYS ([512B stage2] + [65024B kernel] = 16 clusters) into BFFS */
+static bool bffs_write_sys_file(const DriveInfo *di, const uint8_t *stage2_512, const uint8_t *kernel_buf,
+                                void (*progress_cb)(uint32_t cur, uint32_t tot)) {
+    uint32_t head = 0;
+    if (!bffs_write_file_2part(di, BFFS_SYS_BASE, BFFS_SYS_EXT, BFFS_ATTR_SYS,
+                               stage2_512, 512U, kernel_buf, BFFS_SYS_BYTES - 512U,
+                               progress_cb, &head)) {
+        return false;
+    }
 
     /* Record sys_first_cluster in BFFS Superblock so mbr.S boots BF64.SYS via FAT */
     if (!fs_blk_read(di->ata_idx, di->base_lba, 1, s_sec)) return false;
@@ -607,28 +589,46 @@ static bool bffs_write_sys_file(const DriveInfo *di, const uint8_t *stage2_512, 
     return true;
 }
 
-static bool bffs_read_file(const DriveInfo *di, const uint8_t ent[BFFS_DIR_ENT_SIZE],
-                           uint8_t *dst, uint32_t max_bytes) {
+static bool bffs_read_file_2part(const DriveInfo *di, const uint8_t ent[BFFS_DIR_ENT_SIZE],
+                                 uint8_t *p1, uint32_t len1, uint8_t *p2, uint32_t len2,
+                                 uint32_t *out_done) {
     bffs_fat_invalidate();
     uint32_t cur = pak_rd32(ent + 0x04);
     uint32_t sz  = pak_rd32(ent + 0x08);
-    if (sz > max_bytes) sz = max_bytes;
-    uint32_t done = 0;
-    uint32_t guard = 0;
+    uint32_t cap = len1 + len2;
+    if (sz > cap) sz = cap;
+    uint32_t done = 0, guard = 0;
     while (done < sz && cur >= 1U && cur <= di->total_clusters && guard < di->total_clusters) {
         uint32_t cl_lba = di->data_lba + (cur - 1U) * BFFS_CLUSTER_SECS;
         if (!fs_blk_read(di->ata_idx, cl_lba, BFFS_CLUSTER_SECS, s_slot_buf)) return false;
         uint32_t take = sz - done;
         if (take > BFFS_CLUSTER_BYTES) take = BFFS_CLUSTER_BYTES;
-        k_memcpy(dst + done, s_slot_buf, take);
-        done += take;
+        uint32_t pos = 0;
+        if (done < len1) {
+            uint32_t r1 = len1 - done;
+            uint32_t c1 = (take < r1) ? take : r1;
+            k_memcpy(p1 + done, s_slot_buf, c1);
+            pos  += c1;
+            done += c1;
+        }
+        if (pos < take) {
+            uint32_t c2 = take - pos;
+            k_memcpy(p2 + (done - len1), s_slot_buf + pos, c2);
+            done += c2;
+        }
         uint32_t nxt = 0;
         if (!bffs_fat_get(di->ata_idx, di->fat_lba, cur, &nxt)) return false;
         if (nxt == BFFS_CLUST_EOF || nxt == BFFS_CLUST_FREE) break;
         cur = nxt;
         guard++;
     }
+    if (out_done) *out_done = done;
     return true;
+}
+
+static bool bffs_read_file(const DriveInfo *di, const uint8_t ent[BFFS_DIR_ENT_SIZE],
+                           uint8_t *dst, uint32_t max_bytes) {
+    return bffs_read_file_2part(di, ent, dst, max_bytes, NULL, 0, NULL);
 }
 
 bool fs_bfc_load(const DriveInfo *di, const char *bfc_base, BfcHeader *out_hdr,
@@ -642,35 +642,10 @@ bool fs_bfc_load(const DriveInfo *di, const char *bfc_base, BfcHeader *out_hdr,
     uint32_t hdr_sz = (uint32_t)sizeof(BfcHeader);
     if (total_sz <= hdr_sz || total_sz - hdr_sz > max_ir_bytes) return false;
 
-    bffs_fat_invalidate();
-    uint32_t cur = pak_rd32(ent + 0x04);
-    uint32_t done = 0, guard = 0;
-    uint8_t *hdr_p = (uint8_t *)out_hdr;
-    uint8_t *ir_p  = (uint8_t *)ir_buf;
-
-    while (done < total_sz && cur >= 1U && cur <= di->total_clusters && guard < di->total_clusters) {
-        uint32_t cl_lba = di->data_lba + (cur - 1U) * BFFS_CLUSTER_SECS;
-        if (!fs_blk_read(di->ata_idx, cl_lba, BFFS_CLUSTER_SECS, s_slot_buf)) return false;
-        uint32_t take = total_sz - done;
-        if (take > BFFS_CLUSTER_BYTES) take = BFFS_CLUSTER_BYTES;
-        uint32_t pos = 0;
-        if (done < hdr_sz) {
-            uint32_t hrem = hdr_sz - done;
-            uint32_t hcp  = (take < hrem) ? take : hrem;
-            k_memcpy(hdr_p + done, s_slot_buf, hcp);
-            pos  += hcp;
-            done += hcp;
-        }
-        if (pos < take) {
-            uint32_t bcp = take - pos;
-            k_memcpy(ir_p + (done - hdr_sz), s_slot_buf + pos, bcp);
-            done += bcp;
-        }
-        uint32_t nxt = 0;
-        if (!bffs_fat_get(di->ata_idx, di->fat_lba, cur, &nxt)) return false;
-        if (nxt == BFFS_CLUST_EOF || nxt == BFFS_CLUST_FREE) break;
-        cur = nxt;
-        guard++;
+    uint32_t done = 0;
+    if (!bffs_read_file_2part(di, ent, (uint8_t *)out_hdr, hdr_sz,
+                              (uint8_t *)ir_buf, total_sz - hdr_sz, &done)) {
+        return false;
     }
     return (done == total_sz);
 }
@@ -678,76 +653,9 @@ bool fs_bfc_load(const DriveInfo *di, const char *bfc_base, BfcHeader *out_hdr,
 bool fs_bfc_save(const DriveInfo *di, const char *bfc_base, const BfcHeader *hdr,
                  const void *ir_buf, uint32_t ir_bytes) {
     if (!di || di->fs_type != FS_BFFS || !bfc_base || !bfc_base[0] || !hdr || !ir_buf || ir_bytes == 0) return false;
-
-    bffs_fat_invalidate();
-    int free_idx = -1;
-    uint8_t old_ent[BFFS_DIR_ENT_SIZE];
-    int found = bffs_find_entry(di, bfc_base, "BFC", false, &free_idx, old_ent);
-    if (found == -2) return false;
-    if (found >= 0 && (old_ent[1] & BFFS_ATTR_SYS)) return false;
-
-    int target = (found >= 0) ? found : free_idx;
-    if (target < 0) return false;
-
-    uint32_t hdr_sz = (uint32_t)sizeof(BfcHeader);
-    uint32_t total_sz = hdr_sz + ir_bytes;
-    uint32_t need = (total_sz + BFFS_CLUSTER_BYTES - 1U) >> 12;
-    uint32_t old_head = (found >= 0) ? pak_rd32(old_ent + 0x04) : 0U;
-    uint32_t old_cnt  = (found >= 0) ? pak_rd32(old_ent + 0x0C) : 0U;
-    if (bffs_count_free_clusters(di) + old_cnt < need) return false;
-
-    if (old_head >= 1U) {
-        if (!bffs_free_chain(di, old_head)) return false;
-    }
-
-    uint32_t head = 0, prev = 0;
-    uint32_t written = 0;
-    const uint8_t *hdr_p = (const uint8_t *)hdr;
-    const uint8_t *ir_p  = (const uint8_t *)ir_buf;
-
-    for (uint32_t i = 0; i < need; i++) {
-        uint32_t cl = bffs_alloc_cluster(di, (prev ? prev + 1U : 1U));
-        if (cl == 0) {
-            if (head) (void)bffs_free_chain(di, head);
-            (void)bffs_fat_flush();
-            return false;
-        }
-        if (head == 0) head = cl;
-        if (prev != 0 && !bffs_fat_set(di->ata_idx, di->fat_lba, prev, cl)) return false;
-        prev = cl;
-
-        k_memset(s_slot_buf, 0, BFFS_CLUSTER_BYTES);
-        uint32_t chunk = total_sz - written;
-        if (chunk > BFFS_CLUSTER_BYTES) chunk = BFFS_CLUSTER_BYTES;
-        uint32_t pos = 0;
-        if (written < hdr_sz) {
-            uint32_t hrem = hdr_sz - written;
-            uint32_t hcp  = (chunk < hrem) ? chunk : hrem;
-            k_memcpy(s_slot_buf, hdr_p + written, hcp);
-            pos     += hcp;
-            written += hcp;
-        }
-        if (pos < chunk) {
-            uint32_t bcp = chunk - pos;
-            k_memcpy(s_slot_buf + pos, ir_p + (written - hdr_sz), bcp);
-            written += bcp;
-        }
-        uint32_t cl_lba = di->data_lba + (cl - 1U) * BFFS_CLUSTER_SECS;
-        if (!blk_write(di->ata_idx, cl_lba, BFFS_CLUSTER_SECS, s_slot_buf)) return false;
-    }
-    if (!bffs_fat_flush()) return false;
-
-    uint8_t ent[BFFS_DIR_ENT_SIZE];
-    k_memset(ent, 0, sizeof(ent));
-    ent[0] = 1;
-    ent[1] = BFFS_ATTR_BF; /* USER ownership */
-    pak_wr32(ent + 0x04, head);
-    pak_wr32(ent + 0x08, total_sz);
-    pak_wr32(ent + 0x0C, need);
-    bffs_store_name_ext(ent, bfc_base, "BFC");
-    if (!bffs_write_dir_entry(di, target, ent)) return false;
-    blk_flush(di->ata_idx);
-    return true;
+    return bffs_write_file_2part(di, bfc_base, "BFC", BFFS_ATTR_BF,
+                                 (const uint8_t *)hdr, (uint32_t)sizeof(BfcHeader),
+                                 (const uint8_t *)ir_buf, ir_bytes, NULL, NULL);
 }
 
 /* --- BFFS Format & Defragmenter --- */
