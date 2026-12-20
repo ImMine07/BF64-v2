@@ -4,17 +4,21 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
 
 ---
 
-## [b2.2] - 2026-12-20 (Build 2026.00017)
+## [b2.2] - 2026-12-20 (Build 2026.00018)
 
 ### Added (신규 기능)
 - **버전 및 빌드 번호 체계 (`sources/bf64.h`, `sources/linker.ld`, `sources/kernel.c`)**
-  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00017)"`) 도입.
+  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00018)"`) 도입.
   - `kernel.bin` 첫 섹터(`.rodata.bf64_ver`)에 `BFVR` 버전 스탬프 내장.
-- **파일 소유권(`SYSTEM`/`USER`) 및 확장자 규칙 (`sources/bf64fs.c`)**
+- **파일 소유권(`SYSTEM`/`USER`) 및 확장자 분리 저장 (`sources/bf64fs.c`)**
   - `SYSTEM` 파일에 대한 `SAVE`/`RENAME`/`DEL`/`LOAD`/`RUN` 접근을 `?ACCESS DENIED (SYSTEM FILE)`로 통일 차단.
-  - 마지막 `.` 기준 대소문자 무시 확장자 파싱 (`SAVE` 입력 그대로 저장, `DIR`에서 `SYSTEM`→`SYS` / 확장자 있음→확장자 출력 / 없음→공백).
+  - BFFS 64 B 엔트리에 확장자 제외 파일명(`+0x10`, 24 B)과 확장자(`+0x28`, 8 B)를 분리 저장 (`DIR` 출력 예: `"BF64" SYS`, `"HELLO" BF`, `"HELLO" BFC`, `"README"`).
+- **현재 작업 드라이브 & 직접 파일 실행 (`sources/kernel.c`, `sources/bf64fs.c`)**
+  - 쉘 프롬프트에 현재 작업 드라이브 표시(`C:\> `), `X:` 또는 `CD X:`로 드라이브 전환, `DIR .` 지원.
+  - `SAVE`/`LOAD`/`DEL`/`RENAME`/`RUN`에서 드라이브 생략 시 현재 작업 드라이브 자동 사용.
+  - `RUN`과 드라이브 없이 파일명만 입력(`HELLO.BF` 또는 `HELLO`)해도 현재 드라이브의 `.BF` 파일을 바로 실행.
 - **`RENAME` 명령어 (`sources/bf64fs.c`, `sources/kernel.c`)**
-  - `RENAME C:OLD C:NEW` 및 `RENAME C:OLD NEW` 지원, 데이터 클러스터 복사 없이 BFFS 디렉터리 엔트리 파일명만 인플레이스 수정.
+  - `RENAME [X:]OLD [X:]NEW` 지원, 데이터 클러스터 복사 없이 BFFS 디렉터리 엔트리 파일명/확장자만 인플레이스 수정.
 - **`RUN X:FILE.EXT` 및 `.BFC` 3-Pass IR 캐시 (`sources/bf64fs.c`, `sources/bf_vm.c`, `sources/tui.c`)**
   - 확장자 검증(없음→`?EXTENSION REQUIRED`, `.BF` 외→`?UNSUPPORTED FILE TYPE`) 후 `.BF` 파일 직접 실행.
   - `SETTINGS` → `Interpreter Engine`에 `BFC Cache` 옵션 추가(`OSCFG` 슈퍼블록 `0x48` 영구 저장, 기본값은 Optimize=ON / Classic=OFF).

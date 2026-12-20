@@ -1314,8 +1314,12 @@ static bool parse_drive_name_ext(const char *arg, uint8_t *out_dev,
     bool quoted = false;
     if (*arg == '"') { quoted = true; arg++; }
 
-    if (arg[1] != ':' || !fs_letter_to_dev_id(arg[0], out_dev)) return false;
-    arg += 2;
+    if (arg[0] && arg[1] == ':') {
+        if (!fs_letter_to_dev_id(arg[0], out_dev)) return false;
+        arg += 2;
+    } else {
+        if (!fs_letter_to_dev_id(g_cur_drive, out_dev)) return false;
+    }
 
     char raw[40];
     int len = 0;
@@ -1647,11 +1651,19 @@ void cmd_rename_file(const char *arg) {
     if (*p != 0) { vga_shell_puts("\n?SYNTAX ERROR"); return; }
 
     uint8_t drv1 = 0;
-    if (tok1[1] != ':' || !fs_letter_to_dev_id(tok1[0], &drv1) || tok1[2] == 0) {
-        vga_shell_puts("\n?SYNTAX ERROR");
-        return;
+    const char *old_raw = tok1;
+    if (tok1[0] && tok1[1] == ':') {
+        if (!fs_letter_to_dev_id(tok1[0], &drv1) || tok1[2] == 0) {
+            vga_shell_puts("\n?SYNTAX ERROR");
+            return;
+        }
+        old_raw = tok1 + 2;
+    } else {
+        if (!fs_letter_to_dev_id(g_cur_drive, &drv1)) {
+            vga_shell_puts("\n?SYNTAX ERROR");
+            return;
+        }
     }
-    const char *old_raw = tok1 + 2;
     const char *new_raw = tok2;
     if (tok2[0] && tok2[1] == ':') {
         uint8_t drv2 = 0;
@@ -1765,6 +1777,47 @@ static void extract_bf_from_buf(const uint8_t *raw, uint32_t raw_sz, uint8_t *ds
     dst[out] = 0;
 }
 
+static void run_bf_from_drive(const DriveInfo *di, const char *base, const char *full,
+                              int bffs_idx, const uint8_t ent[BFFS_DIR_ENT_SIZE],
+                              uint16_t legacy_slot, uint16_t legacy_sz) {
+    uint8_t *raw_buf = g_exec_buf + 16384U;
+    uint32_t raw_sz = 0;
+    k_memset(raw_buf, 0, PROG_RAM_SIZE);
+
+    if (di->fs_type == FS_BFFS) {
+        if (bffs_idx < 0) { vga_shell_puts("\n?FILE NOT FOUND ERROR"); return; }
+        raw_sz = pak_rd32(ent + 0x08);
+        if (raw_sz > PROG_LIMIT) raw_sz = PROG_LIMIT;
+        if (!bffs_read_file(di, ent, raw_buf, raw_sz)) {
+            vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
+            return;
+        }
+    } else {
+        uint16_t slot = legacy_slot;
+        raw_sz = legacy_sz;
+        if (slot == 0) {
+            Bf64FindCtx fc = { full, false, 0, 0 };
+            if (pak_dir_scan(di->ata_idx, di->base_lba, di->max_slots, false, bf64_find_cb, &fc) == PAK_DIR_IOERR) {
+                vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
+                return;
+            }
+            if (fc.found_slot == 0) { vga_shell_puts("\n?FILE NOT FOUND ERROR"); return; }
+            slot = fc.found_slot;
+            raw_sz = fc.found_size;
+        }
+        if (raw_sz > PROG_LIMIT) raw_sz = PROG_LIMIT;
+        uint32_t slot_lba = di->data_lba + (uint32_t)(slot - 1U) * 32U;
+        if (!fs_blk_read(di->ata_idx, slot_lba, 32, raw_buf)) {
+            vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
+            return;
+        }
+    }
+
+    uint32_t csum = fnv1a_32(raw_buf, raw_sz);
+    extract_bf_from_buf(raw_buf, raw_sz, g_exec_buf, 16384U);
+    exec_bf_cached((const char *)g_exec_buf, raw_sz, csum, di, base);
+}
+
 void cmd_run_file(const char *arg) {
     uint8_t drv = 0;
     char base[25], ext[9], full[36];
@@ -1776,7 +1829,6 @@ void cmd_run_file(const char *arg) {
         return;
     }
 
-    /* Ownership check first (BF64.SYS or BFFS_ATTR_SYS) */
     if (is_sys_name_ext(base, ext)) {
         vga_shell_puts("\n?ACCESS DENIED (SYSTEM FILE)");
         return;
@@ -1793,7 +1845,6 @@ void cmd_run_file(const char *arg) {
         }
     }
 
-    /* Extension validation */
     if (ext[0] == 0) {
         vga_shell_puts("\n?EXTENSION REQUIRED");
         return;
@@ -1803,39 +1854,94 @@ void cmd_run_file(const char *arg) {
         return;
     }
 
-    /* Load raw file into upper half of g_exec_buf (16 KB) without touching g_prog_ram */
-    uint8_t *raw_buf = g_exec_buf + 16384U;
-    uint32_t raw_sz = 0;
-    k_memset(raw_buf, 0, PROG_RAM_SIZE);
+    run_bf_from_drive(&di, base, full, bffs_idx, ent, 0, 0);
+}
+
+void cmd_cd_drive(char ltr) {
+    ltr = k_toupper(ltr);
+    uint8_t dev_id = 0;
+    DriveInfo di;
+    if (!fs_letter_to_dev_id(ltr, &dev_id) || !fs_probe_drive(dev_id, &di)) {
+        vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
+        return;
+    }
+    g_cur_drive = ltr;
+}
+
+bool fs_try_exec_direct(const char *line) {
+    uint8_t drv = 0;
+    char base[25], ext[9], full[36];
+    if (!parse_drive_name_ext(line, &drv, base, ext, full)) return false;
+
+    DriveInfo di;
+    if (!fs_probe_drive(drv, &di) || !di.formatted) return false;
+
+    if (is_sys_name_ext(base, ext)) {
+        vga_shell_puts("\n?ACCESS DENIED (SYSTEM FILE)");
+        return true;
+    }
 
     if (di.fs_type == FS_BFFS) {
-        if (bffs_idx < 0) { vga_shell_puts("\n?FILE NOT FOUND ERROR"); return; }
-        raw_sz = pak_rd32(ent + 0x08);
-        if (raw_sz > PROG_LIMIT) raw_sz = PROG_LIMIT;
-        if (!bffs_read_file(&di, ent, raw_buf, raw_sz)) {
-            vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
-            return;
-        }
-    } else {
-        /* Legacy BF64FS read-only execution */
-        Bf64FindCtx fc = { full, false, 0, 0 };
-        if (pak_dir_scan(drv, di.base_lba, di.max_slots, false, bf64_find_cb, &fc) == PAK_DIR_IOERR) {
-            vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
-            return;
-        }
-        if (fc.found_slot == 0) { vga_shell_puts("\n?FILE NOT FOUND ERROR"); return; }
-        raw_sz = fc.found_size;
-        if (raw_sz > PROG_LIMIT) raw_sz = PROG_LIMIT;
-        uint32_t slot_lba = di.data_lba + (uint32_t)(fc.found_slot - 1U) * 32U;
-        if (!fs_blk_read(drv, slot_lba, 32, raw_buf)) {
-            vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
-            return;
+        uint8_t ent[BFFS_DIR_ENT_SIZE];
+        if (ext[0] != 0) {
+            int idx = bffs_find_entry(&di, base, ext, false, NULL, ent);
+            if (idx < 0) return false;
+            if (ent[1] & BFFS_ATTR_SYS) {
+                vga_shell_puts("\n?ACCESS DENIED (SYSTEM FILE)");
+                return true;
+            }
+            if (k_strcasecmp(ext, "BF") != 0) {
+                vga_shell_puts("\n?UNSUPPORTED FILE TYPE");
+                return true;
+            }
+            run_bf_from_drive(&di, base, full, idx, ent, 0, 0);
+            return true;
+        } else {
+            /* No extension typed: auto-lookup BASE.BF first */
+            int idx = bffs_find_entry(&di, base, "BF", false, NULL, ent);
+            if (idx >= 0) {
+                if (ent[1] & BFFS_ATTR_SYS) {
+                    vga_shell_puts("\n?ACCESS DENIED (SYSTEM FILE)");
+                    return true;
+                }
+                run_bf_from_drive(&di, base, full, idx, ent, 0, 0);
+                return true;
+            }
+            /* Check if an extensionless file with that exact name exists */
+            idx = bffs_find_entry(&di, base, "", false, NULL, ent);
+            if (idx >= 0) {
+                if (ent[1] & BFFS_ATTR_SYS) vga_shell_puts("\n?ACCESS DENIED (SYSTEM FILE)");
+                else                        vga_shell_puts("\n?EXTENSION REQUIRED");
+                return true;
+            }
+            return false;
         }
     }
 
-    uint32_t csum = fnv1a_32(raw_buf, raw_sz);
-    extract_bf_from_buf(raw_buf, raw_sz, g_exec_buf, 16384U);
-
-    /* Extension is stored separately, so every 24-char base name supports .BFC cache */
-    exec_bf_cached((const char *)g_exec_buf, raw_sz, csum, &di, base);
+    /* Legacy BF64FS read-only direct execution */
+    if (ext[0] != 0) {
+        Bf64FindCtx fc = { full, false, 0, 0 };
+        if (pak_dir_scan(drv, di.base_lba, di.max_slots, false, bf64_find_cb, &fc) == PAK_DIR_IOERR) return false;
+        if (fc.found_slot == 0) return false;
+        if (k_strcasecmp(ext, "BF") != 0) {
+            vga_shell_puts("\n?UNSUPPORTED FILE TYPE");
+            return true;
+        }
+        run_bf_from_drive(&di, base, full, -1, NULL, fc.found_slot, fc.found_size);
+        return true;
+    } else {
+        char bf_full[36];
+        size_t blen = k_strlen(base);
+        if (blen + 3U < sizeof(bf_full)) {
+            k_memcpy(bf_full, base, blen);
+            bf_full[blen] = '.'; bf_full[blen + 1] = 'B'; bf_full[blen + 2] = 'F'; bf_full[blen + 3] = 0;
+            Bf64FindCtx fc = { bf_full, false, 0, 0 };
+            if (pak_dir_scan(drv, di.base_lba, di.max_slots, false, bf64_find_cb, &fc) != PAK_DIR_IOERR &&
+                fc.found_slot > 0) {
+                run_bf_from_drive(&di, base, bf_full, -1, NULL, fc.found_slot, fc.found_size);
+                return true;
+            }
+        }
+        return false;
+    }
 }

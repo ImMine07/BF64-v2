@@ -13,10 +13,10 @@
 #define BF64_VER_MAJOR      2
 #define BF64_VER_MINOR      2
 #define BF64_BUILD_YEAR     2026
-#define BF64_BUILD_SEQ      17
+#define BF64_BUILD_SEQ      18
 #define BF64_VERSION        "b2.2"
-#define BF64_BUILD_STR      "2026.00017"
-#define BF64_VER_FULL       "b2.2 (Build 2026.00017)"
+#define BF64_BUILD_STR      "2026.00018"
+#define BF64_VER_FULL       "b2.2 (Build 2026.00018)"
 #define BF64_VER_MAGIC      0x52564642U /* "BFVR" */
 
 #define BFC_MAGIC           0x31434642U /* "BFC1" */
@@ -128,6 +128,7 @@ extern BootInfo g_boot_info;
 extern uint8_t  g_vm_opt_mode;      /* 0 = Classic (default), 1 = Optimize */
 extern uint8_t  g_bfc_cache_mode;   /* 0 = OFF, 1 = ON (default follows g_vm_opt_mode) */
 extern uint8_t  g_shell_mode;       /* 0 = Classic Blue (default), 1 = Extended B/W */
+extern char     g_cur_drive;        /* Current working drive ('A'..'Z', default 'C') */
 extern uint8_t  g_prog_ram[PROG_RAM_SIZE];
 extern uint8_t  g_exec_buf[EXEC_BUF_SIZE];
 extern uint8_t  g_tape[TAPE_SIZE];
@@ -244,6 +245,8 @@ void cmd_load_file(const char *arg);
 void cmd_del_file(const char *arg);
 void cmd_rename_file(const char *arg);
 void cmd_run_file(const char *arg);
+void cmd_cd_drive(char ltr);
+bool fs_try_exec_direct(const char *line);
 
 /* bf_vm.c */
 void exec_bf(const char *src);

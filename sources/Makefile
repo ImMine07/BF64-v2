@@ -5,7 +5,8 @@ AR      := ar
 OBJCOPY := objcopy
 
 CFLAGS  := -m32 -ffreestanding -Os -Wall -Wextra -fno-pic -fno-pie \
-           -fno-stack-protector -fno-builtin -mno-sse -mno-mmx
+           -fno-stack-protector -fno-builtin -mno-sse -mno-mmx \
+           -fomit-frame-pointer -ffunction-sections -fdata-sections
 ASFLAGS := --32
 LDFLAGS := -m elf_i386 -z noexecstack --no-warn-rwx-segments
 
@@ -57,9 +58,6 @@ entry.o: entry.S
 bf_vm.o: bf_vm.c bf64.h pak/bf64_pak.h pak/pak_abi.h
 	$(CC) $(CFLAGS) -O2 -c -o $@ $<
 
-ata.o: ata.c bf64.h pak/bf64_pak.h pak/pak_abi.h
-	$(CC) $(CFLAGS) -O2 -c -o $@ $<
-
 %.o: %.c bf64.h pak/bf64_pak.h pak/pak_abi.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
@@ -70,7 +68,7 @@ $(PAK_LIB): $(OBJS_P)
 	$(AR) rcs $@ $(OBJS_P)
 
 kernel.elf: $(OBJS_K) $(PAK_LIB) linker.ld
-	$(LD) $(LDFLAGS) -T linker.ld -o $@ --start-group $(OBJS_K) $(PAK_LIB) --end-group
+	$(LD) $(LDFLAGS) --gc-sections -T linker.ld -o $@ --start-group $(OBJS_K) $(PAK_LIB) --end-group
 
 kernel.bin: kernel.elf
 	$(OBJCOPY) -O binary $< $@

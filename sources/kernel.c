@@ -17,6 +17,7 @@ BootInfo g_boot_info;
 uint8_t  g_vm_opt_mode    = 0;      /* 0 = Classic (default), 1 = Optimize */
 uint8_t  g_bfc_cache_mode = 0;      /* 0 = OFF, 1 = ON (default follows g_vm_opt_mode) */
 uint8_t  g_shell_mode     = 0;      /* 0 = Classic Blue (default), 1 = Extended B/W */
+char     g_cur_drive      = 'C';    /* Current working drive (default C:) */
 uint8_t  g_prog_ram[PROG_RAM_SIZE];
 uint8_t  g_exec_buf[EXEC_BUF_SIZE];
 uint8_t  g_tape[TAPE_SIZE];
@@ -514,6 +515,8 @@ void kernel_main(BootInfo *bi) {
     char input[244];
     for (;;) {
         vga_shell_puts("\nREADY.\n");
+        vga_shell_putchar(g_cur_drive);
+        vga_shell_puts(":\\> ");
 
         /* Read command line with UP/DOWN command history & ESC line clear */
         int len = 0;
@@ -573,6 +576,20 @@ void kernel_main(BootInfo *bi) {
                  match_cmd(p, "CONFIG", NULL, true))   { tui_launch_settings(); }
         else if (match_cmd(p, "REBOOT", NULL, true))   { tui_reboot(); }
         else if (match_cmd(p, "SHUTDOWN", NULL, true)) { tui_shutdown(); }
+        else if (match_cmd(p, "CD", &arg, false)) {
+            arg = pak_skip_spaces(arg);
+            if (*arg == 0) {
+                vga_shell_putchar(g_cur_drive);
+                vga_shell_puts(":\\\n");
+            } else if (parse_drive_arg(arg, &drv_ltr)) {
+                cmd_cd_drive(drv_ltr);
+            } else {
+                vga_shell_puts("\n?SYNTAX ERROR");
+            }
+        }
+        else if (parse_drive_arg(p, &drv_ltr)) {
+            cmd_cd_drive(drv_ltr);
+        }
         else if (match_cmd(p, "FORMAT", &arg, false)) {
             arg = pak_skip_spaces(arg);
             if (*arg == 0) tui_launch_format(0);
@@ -601,6 +618,7 @@ void kernel_main(BootInfo *bi) {
         else if (match_cmd(p, "DIR", &arg, false)) {
             arg = pak_skip_spaces(arg);
             if (*arg == 0) cmd_dir_all();
+            else if (arg[0] == '.' && *pak_skip_spaces(arg + 1) == 0) cmd_dir_drive(g_cur_drive);
             else if (parse_drive_arg(arg, &drv_ltr)) cmd_dir_drive(drv_ltr);
             else vga_shell_puts("\n?SYNTAX ERROR");
         }
@@ -609,6 +627,9 @@ void kernel_main(BootInfo *bi) {
         else if (match_cmd(p, "RENAME", &arg, false))  { cmd_rename_file(arg); }
         else if (match_cmd(p, "DEL", &arg, false) ||
                  match_cmd(p, "SCRATCH", &arg, false)) { cmd_del_file(arg); }
+        else if (fs_try_exec_direct(p)) {
+            /* Executed file directly from current working drive */
+        }
         else if (pak_has_bf_op(p)) {
             exec_bf(p);
         }
