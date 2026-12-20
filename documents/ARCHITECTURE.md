@@ -1,4 +1,4 @@
-# BF64 v2.0 — Hybrid Static + Dynamic `.pak` Architecture
+# BF64 v2.1 — Hybrid Static + Dynamic `.pak` Architecture
 
 ## 1. 32-Bit Flat Memory Map
 
@@ -8,10 +8,10 @@
 | `0x00000600` | 36 B | **`BF64PakRegistry`** (fixed dynamic lookup & loader table) |
 | `0x00001000` | 512 B | FDC ISA DMA Ch2 bounce buffer |
 | `0x00006000` | <= 1 KB | 32→16-bit Real Mode trampoline (`bf64exec` & BIOS APM) |
-| `0x00007C00` | 512 B | Boot sector / `bf64exec` chainload target |
+| `0x00007C00` | 512 B | Boot sector / Dual-mode MBR / `bf64exec` chainload target |
 | `0x00007E00` | 512 B | Stage 2 (`[Real Mode Check]` + GDT + PM32 switch) |
 | `0x00010000` | <= 63.5 KB | 32-bit Flat Kernel (`kernel.bin` + static `pak/bf64_paks.a`) |
-| `0x0001D800..0x0004DFFF` | ~194 KB | Kernel `.bss` (Program RAM, Tape, IR, AHCI DMA, Dir Cache) |
+| `0x0001E004..0x0004E540` | ~193 KB | Kernel `.bss` (Program RAM, Tape, IR, AHCI DMA, Dir/FAT Cache) |
 | `0x00058000..0x00067FFF` | 64 KB | **Dynamic `.pak` DLL Pool** (`PAK_DYN_BASE`) |
 | `0x00068000..0x00083FFF` | 112 KB | **External 32-bit `BF64APP` Region** (`APP_LOAD_ADDR`) |
 | `0x00084000..0x00090000` | 48 KB | 32-bit Stack (grows downward from `0x00090000`) |
@@ -28,8 +28,8 @@ Compiled with `gcc -x c` into `pak/bf64_paks.a` and statically linked into `kern
 - `pak/endian.pak` — Little-endian 16/32-bit read/write (`pak_rd16/32`, `pak_wr16/32`)
 - `pak/timing.pak` — PIT Ch2 calibrated millisecond delay (`k_delay_ms`)
 - `pak/bfutil.pak` — Brainfuck operator predicates & `,` input loop
-- `pak/driveutil.pak` — Drive index mapping, drive summary formatter, filename extraction
-- `pak/dirscan.pak` — Shared 16 KB BF64FS directory chunk cache & callback scanner
+- `pak/driveutil.pak` — Drive index mapping, BFFS/BF64FS drive summary formatter, filename extraction
+- `pak/dirscan.pak` — Shared 16 KB legacy BF64FS directory chunk cache & callback scanner
 - `pak/tuiutil.pak` — TUI menu row, notice dialog, Y/N prompt
 - `pak/pakreg.pak` — `BF64PakRegistry`, dynamic `PAK1` loader/unloader, 32-bit `BF64APP` loader
 
@@ -46,7 +46,7 @@ Standalone 32-bit Protected Mode binaries built with `apps/app.ld` and packaged 
 - Launched automatically via `RUN X:` (auto-distinguishes 32-bit `bf64app1` from 16-bit `bf64exec`) and return cleanly to the BF64 shell on exit.
 
 ### Example Included
-- `apps/editstat.pak` → `apps/editstat.pak.bin` (360 B dynamic DLL analyzing lines/words/chars/BF ops)
+- `apps/editstat.pak` → `apps/editstat.pak.bin` (280 B dynamic DLL analyzing lines/words/chars/BF ops)
 - `apps/bf64_edit.c` → `apps/bf64_edit.img` (1.44 MB runnable floppy with 32-bit Arrow-Key TUI Text Editor + bundled `editstat.pak` at LBA 64)
 
 ---
@@ -54,9 +54,10 @@ Standalone 32-bit Protected Mode binaries built with `apps/app.ld` and packaged 
 ## 3. Build Commands
 
 ```bash
+cd sources
 make clean && make
 ```
 
 Outputs:
-- `bf64_pm32.img` — 1.44 MB BF64 v2.0 OS Setup floppy
-- `apps/bf64_edit.img` — 1.44 MB runnable BF64 v2.0 Text Editor floppy (`RUN A:`)
+- `sources/bf64_pm32.img` — 1.44 MB BF64 v2.1 OS Setup floppy
+- `sources/apps/bf64_edit.img` — 1.44 MB runnable BF64 v2.1 Text Editor floppy (`RUN A:`)

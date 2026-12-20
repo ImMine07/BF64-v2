@@ -1,10 +1,16 @@
-/* BF64 v2.0 PM32 - HDD MBR Template (512B @ 0000:7C00) */
+/* BF64 v2.1 PM32 - Dual-Mode HDD MBR (512B @ 0000:7C00)
+ *   - Pure Unified BFFS (LBA 1 == "BFFS"): walks 32-bit FAT linked list for BF64.SYS
+ *     (first 512 B -> 0000:7E00 Stage 2, remainder -> 1000:0000 Kernel)
+ *   - Legacy BF64FS (LBA 1 != "BFFS"): loads raw Stage 2 + 127-sector Kernel
+ */
 .code16
 .intel_syntax noprefix
 .section .text
 .global _start
 
 .equ KERNEL_SECTORS, 127
+.equ SB_BUF,         0x0800     /* 512 B BFFS Superblock scratch copy */
+.equ FAT_BUF,        0x0A00     /* 512 B FAT sector buffer */
 
 _start:
     cli
@@ -18,69 +24,144 @@ _start:
 
     mov [mbr_drive], dl
     mov eax, [0x7C00 + 0x1BE + 8]   /* Partition 1 start LBA (default 1) */
-    mov [mbr_p1_lba], eax
+    mov ebp, eax                    /* EBP = p1_lba */
 
-    /* 1) Load Stage 2 (1 sector @ p1_lba -> 0000:7E00) */
-    mov dword ptr [dap_lba], eax
-    mov word ptr [dap_cnt], 1
-    mov word ptr [dap_off], 0x7E00
-    mov word ptr [dap_seg], 0x0000
-    call mbr_lba_read
+    /* Read Partition 1 first sector -> 0000:7E00 */
+    mov cx, 1
+    mov bx, 0x7E00
+    xor dx, dx
+    call read_lba
     jc mbr_err
 
-    /* 2) Load 32-bit Kernel (127 sectors @ p1_lba+1 -> 1000:0000 in 16-sector bursts) */
-    mov eax, [mbr_p1_lba]
-    inc eax
-    mov dword ptr [dap_lba], eax
-    mov word ptr [dap_off], 0x0000
-    mov word ptr [dap_seg], 0x1000
-    mov bx, KERNEL_SECTORS
+    /* Check if Partition 1 starts with BFFS Superblock ("BFFS" = 0x53464642) */
+    cmp dword ptr [0x7E00], 0x53464642
+    je boot_bffs
+
+/* --- Legacy BF64FS Mode: 0000:7E00 already holds Stage 2 --- */
+    lea eax, [ebp + 1]
+    mov bx, 0x0000
+    mov dx, 0x1000
+    mov di, KERNEL_SECTORS
 .kload:
-    mov cx, bx
+    mov cx, di
     cmp cx, 16
     jbe .klast
     mov cx, 16
 .klast:
-    mov word ptr [dap_cnt], cx
-    push bx
-    push cx
-    call mbr_lba_read
-    pop cx
-    pop bx
+    push eax
+    call read_lba
+    pop eax
     jc mbr_err
-    movzx eax, cx
-    add dword ptr [dap_lba], eax
-    sub bx, cx
-    jz .kdone
+    movzx esi, cx
+    add eax, esi
+    sub di, cx
+    jz .boot_jump
     shl cx, 9
-    add word ptr [dap_off], cx
+    add bx, cx
     jmp .kload
-.kdone:
 
+/* --- Pure Unified BFFS Mode: walk FAT linked list from sys_first_cluster --- */
+boot_bffs:
+    /* Copy Superblock 0x7E00 -> SB_BUF (0x0800) so 0x7E00 is free for Stage 2 */
+    mov si, 0x7E00
+    mov di, SB_BUF
+    mov cx, 256
+    rep movsw
+
+    mov ebp, [SB_BUF + 0x0C]        /* EBP = cur_cl (sys_first_cluster) */
+    test ebp, ebp
+    jz mbr_err
+    mov di, 0x1000                  /* DI = k_seg (0x1000), first cluster flagged via SI=1 */
+    mov si, 1
+
+.cl_loop:
+    test ebp, ebp
+    jz .boot_jump
+    cmp ebp, 0xFFFFFFFF
+    je .boot_jump
+
+    /* EAX = data_lba + (cur_cl - 1) * 8 */
+    lea eax, [ebp - 1]
+    shl eax, 3
+    add eax, [SB_BUF + 0x24]        /* data_lba */
+
+    test si, si
+    jz .cl_kernel
+
+    /* Cluster 0 of BF64.SYS: sector 0 -> 0000:7E00 (Stage 2), sectors 1..7 -> 1000:0000 */
+    xor si, si
+    push eax
+    mov cx, 1
+    mov bx, 0x7E00
+    xor dx, dx
+    call read_lba
+    pop eax
+    jc mbr_err
+
+    inc eax
+    mov cx, 7
+    xor bx, bx
+    mov dx, 0x1000
+    call read_lba
+    jc mbr_err
+    jmp .next_cl
+
+.cl_kernel:
+    /* Subsequent 4 KB clusters -> DI:0x0E00, then DI += 0x0100 (4 KB) */
+    mov cx, 8
+    mov bx, 0x0E00
+    mov dx, di
+    call read_lba
+    jc mbr_err
+    add di, 0x0100
+
+.next_cl:
+    /* Next cluster = FAT[EBP]: sector = fat_lba + (EBP >> 7) */
+    mov eax, ebp
+    shr eax, 7
+    add eax, [SB_BUF + 0x14]        /* fat_lba */
+    mov cx, 1
+    mov bx, FAT_BUF
+    xor dx, dx
+    call read_lba
+    jc mbr_err
+
+    mov bx, bp
+    and bx, 127
+    shl bx, 2
+    mov ebp, [FAT_BUF + bx]
+    jmp .cl_loop
+
+.boot_jump:
     mov dl, [mbr_drive]
     .byte 0xEA
     .word 0x7E00, 0x0000
 
-mbr_lba_read:
-    mov si, 3
+/* Read CX sectors from EAX (LBA) into DX:BX (preserves SI, DI, BP, BX, CX, DX) */
+read_lba:
+    mov word ptr [dap_cnt], cx
+    mov word ptr [dap_off], bx
+    mov word ptr [dap_seg], dx
+    mov dword ptr [dap_lba], eax
+    pushad
+    mov cx, 3
 .retry:
     mov word ptr [dap], 0x0010
     mov dword ptr [dap_lba + 4], 0
     mov ah, 0x42
     mov dl, [mbr_drive]
-    push si
     mov si, offset dap
     int 0x13
-    pop si
     jnc .ok
     xor ah, ah
     mov dl, [mbr_drive]
     int 0x13
-    dec si
-    jnz .retry
+    loop .retry
+    popad
     stc
     ret
 .ok:
+    popad
     clc
     ret
 
@@ -105,9 +186,8 @@ dap_off: .word 0x7E00
 dap_seg: .word 0x0000
 dap_lba: .long 1, 0
 
-mbr_p1_lba: .long 1
 mbr_drive:  .byte 0x80
-msg_err:    .asciz "Error loading operating system"
+msg_err:    .asciz "Error loading OS"
 
 .org 446
 .fill 64, 1, 0

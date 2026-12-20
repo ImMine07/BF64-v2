@@ -319,7 +319,7 @@ static void run_boot_post(bool floppy_mode) {
     vga_print_at(7, 0, "[Protected Mode Check]", CON_SKIP);
 
     /* [1/4] Verify 32-bit Protected Mode (CR0.PE=1, CS=0x08, DS=0x10) */
-    vga_print_at(8, 0, "[1/4] 32-bit Protected Mode (CR0.PE=1) ....... ", CON_TEXT);
+    vga_print_at(8, 0, "[1/4] 32-bit Protected Mode .................. ", CON_TEXT);
     uint32_t cr0 = 0;
     uint16_t cs = 0, ds = 0;
     __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
@@ -344,7 +344,7 @@ static void run_boot_post(bool floppy_mode) {
     vga_print_at(9, col + 4, "[OK]", CON_OK);
 
     /* [3/4] 32-bit RAM integrity test */
-    vga_print_at(10, 0, "[3/4] 32-bit RAM Integrity Verification ...... ", CON_TEXT);
+    vga_print_at(10, 0, "[3/4] Memory Integrity Verification .......... ", CON_TEXT);
     bool mem_ok = run_ram_integrity_test(g_exec_buf, EXEC_BUF_SIZE) &&
                   run_ram_integrity_test(g_tape, TAPE_SIZE);
     vga_print_at(10, 47, mem_ok ? "[OK]" : "[FAIL]", mem_ok ? CON_OK : CON_FAIL);
@@ -354,32 +354,31 @@ static void run_boot_post(bool floppy_mode) {
         for (;;) __asm__ volatile("hlt");
     }
 
-    /* [4/4] IDE/SATA Storage Check */
-    vga_print_at(11, 0, "[4/4] IDE/SATA Storage Check ................. ", CON_TEXT);
+    /* [4/4] Storage & File System Check */
+    vga_print_at(11, 0, "[4/4] Storage & File System Check ............ ", CON_TEXT);
     if (floppy_mode) {
         uint32_t secs = 0;
         if (ata_identify(0, &secs)) {
-            vga_print_at(11, 47, "[OK] (HDD0)", CON_OK);
+            vga_print_at(11, 47, "[OK] (Hard Disk 0)", CON_OK);
         } else {
             vga_print_at(11, 47, "[NONE]", CON_SKIP);
         }
-        vga_print_at(13, 0, "Launching BF64 v2.0 Setup...", CON_HDR);
+        vga_print_at(13, 0, "Starting BF64 v2.1 Setup...", CON_HDR);
         k_delay_ms(300);
         return;
     }
 
     DriveInfo c_drv;
     if (fs_probe_drive(0, &c_drv)) {
-        if (c_drv.formatted) {
+        if (c_drv.formatted && c_drv.fs_type == FS_BFFS) {
             uint16_t mv = 0, cln = 0;
             if (fs_defrag_drive(0, c_drv.base_lba, &mv, &cln, NULL)) {
-                vga_print_at(11, 47, "[OK] (", CON_OK);
-                k_u32_to_str(mv, kbuf);
-                vga_print_at(11, 53, kbuf, CON_TEXT);
-                vga_print_at(11, 53 + (int)k_strlen(kbuf), " moved)", CON_TEXT);
+                vga_print_at(11, 47, mv ? "[OK] (BFFS, Optimized)" : "[OK] (BFFS)", CON_OK);
             } else {
                 vga_print_at(11, 47, "[SKIP]", CON_SKIP);
             }
+        } else if (c_drv.formatted && c_drv.fs_type == FS_BF64FS) {
+            vga_print_at(11, 47, "[OK] (BF64FS Read-Only)", CON_SKIP);
         } else {
             vga_print_at(11, 47, "[UNFORMATTED]", CON_SKIP);
         }
@@ -388,7 +387,7 @@ static void run_boot_post(bool floppy_mode) {
     }
 
     fs_load_os_cfg();
-    vga_print_at(13, 0, "Starting BF64 Operating System v2.0...", CON_HDR);
+    vga_print_at(13, 0, "Starting BF64 Operating System v2.1...", CON_HDR);
     k_delay_ms(300);
 }
 
@@ -412,8 +411,8 @@ static bool parse_drive_arg(const char *arg, char *out_ltr) {
 /* --- System Information & Version Commands --- */
 
 static void cmd_ver(void) {
-    vga_shell_puts("BF64 Operating System [Version 2.0]\n");
-    vga_shell_puts("32-bit Flat Protected Mode Kernel  |  Hybrid PAK ABI v1\n");
+    vga_shell_puts("BF64 Operating System [Version 2.1]\n");
+    vga_shell_puts("32-bit Protected Mode  |  BFFS File System\n");
 }
 
 static void cmd_sysinfo(void) {
@@ -429,20 +428,20 @@ static void cmd_sysinfo(void) {
             else stat_cnt++;
         }
     }
-    vga_shell_puts("SYSTEM INFORMATION - BF64 v2.0\n");
-    vga_shell_puts("  OS Kernel    : 32-bit Protected Mode (Flat 4GB GDT)\n");
+    vga_shell_puts("SYSTEM INFORMATION - BF64 v2.1\n");
+    vga_shell_puts("  System       : BF64 32-bit Protected Mode\n");
     vga_shell_puts("  System RAM   : "); vga_shell_put_u32(total_kb); vga_shell_puts(" KB\n");
     vga_shell_puts("  Program RAM  : "); vga_shell_put_u32(prog_used);
     vga_shell_puts(" / "); vga_shell_put_u32(PROG_LIMIT); vga_shell_puts(" bytes used\n");
     vga_shell_puts("  VM Engine    : ");
-    vga_shell_puts(g_vm_opt_mode ? "Optimize (64K 3-Pass IR Engine)\n"
-                                 : "Classic (Standard 1:1 Interpreter)\n");
+    vga_shell_puts(g_vm_opt_mode ? "Optimize (Accelerated)\n"
+                                 : "Classic (Standard)\n");
     vga_shell_puts("  Shell Theme  : ");
-    vga_shell_puts(g_shell_mode ? "Extended (80x25 Black/White)\n"
-                                : "Classic BF64 (80x25 Blue)\n");
-    vga_shell_puts("  PAK Runtime  : "); vga_shell_put_u32(stat_cnt);
-    vga_shell_puts(" Static, "); vga_shell_put_u32(dyn_cnt);
-    vga_shell_puts(" Dynamic (@ 0x000600)\n");
+    vga_shell_puts(g_shell_mode ? "Extended Console (Black/White)\n"
+                                : "Classic BF64 (Blue)\n");
+    vga_shell_puts("  Modules      : "); vga_shell_put_u32(stat_cnt);
+    vga_shell_puts(" Built-in, "); vga_shell_put_u32(dyn_cnt);
+    vga_shell_puts(" Loaded\n");
 }
 
 /* --- Shell Command History (UP / DOWN / ESC) --- */
@@ -571,6 +570,12 @@ void kernel_main(BootInfo *bi) {
             arg = pak_skip_spaces(arg);
             if (*arg == 0) tui_launch_defrag(0);
             else if (parse_drive_arg(arg, &drv_ltr)) tui_launch_defrag(drv_ltr);
+            else vga_shell_puts("\n?SYNTAX ERROR");
+        }
+        else if (match_cmd(p, "CONVERT", &arg, false)) {
+            arg = pak_skip_spaces(arg);
+            if (*arg == 0) tui_launch_convert(0);
+            else if (parse_drive_arg(arg, &drv_ltr)) tui_launch_convert(drv_ltr);
             else vga_shell_puts("\n?SYNTAX ERROR");
         }
         else if (match_cmd(p, "RUN", &arg, false)) {

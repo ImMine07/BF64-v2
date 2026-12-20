@@ -1,0 +1,16 @@
+# Build intermediates & generated C arrays
+*.o
+*.bin
+*.elf
+*.a
+mbr_data.c
+rm16_data.c
+
+# Built disk images
+*.img
+sources/apps/*.img
+sources/apps/*.bin
+sources/apps/*.elf
+sources/apps/*.o
+sources/pak/*.o
+sources/pak/*.a

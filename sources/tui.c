@@ -95,7 +95,7 @@ bool tui_confirm_window(const char *win_title, const char *box_title,
 void tui_launch_help(void) {
     int page = 0;
     for (;;) {
-        tui_draw_base("BF64 v2.0 - Command Reference", "LEFT/RIGHT/SPACE=Next Page   ESC=Close");
+        tui_draw_base("BF64 v2.1 - Command Reference", "LEFT/RIGHT/SPACE=Next Page   ESC=Close");
         tui_draw_dialog("Command Reference");
         if (page == 0) {
             vga_print_center(7, "[Program Editor, Execution & System]", SM_YEL);
@@ -113,14 +113,14 @@ void tui_launch_help(void) {
         } else {
             vga_print_center(7, "[Storage & Disk Utilities]", SM_YEL);
             vga_print_at(9, 12,
-                "DIR          List all drives (A:/B: & C:..Z:)\n"
-                "DIR X:       List saved programs on drive X:\n"
-                "SAVE \"X:NM\"  Save program to a 16 KB disk slot\n"
-                "LOAD \"X:NM\"  Load program (\"A:*\"=1st, \"A:$\"=DIR)\n"
-                "DEL \"X:NM\"   Delete program slot (alias: SCRATCH)\n"
-                "FORMAT [X:]  Format disk (protects C:/bf64app)\n"
-                "DEFRAG [X:]  Optimize disk layout (defragmenter)\n"
-                "PAKS CLEAR   Unload dynamic .pak DLLs from RAM\n"
+                "DIR / DIR X: List drives / List files on drive X:\n"
+                "SAVE \"X:NM\"  Save program to BFFS volume\n"
+                "LOAD \"X:NM\"  Load file (\"A:*\"=1st, \"A:$\"=DIR)\n"
+                "DEL \"X:NM\"   Delete file from BFFS (alias: SCRATCH)\n"
+                "FORMAT [X:]  Format disk as BFFS (protects C:/app)\n"
+                "DEFRAG [X:]  Optimize disk storage layout\n"
+                "CONVERT [X:] Upgrade legacy BF64FS disk to BFFS\n"
+                "PAKS CLEAR   Unload dynamic modules from memory\n"
                 "Direct Mode  Execute Brainfuck code immediately", SM_TEXT);
             vga_print_center(19, "Page 2 of 2", SM_YEL);
         }
@@ -136,13 +136,13 @@ void tui_launch_help(void) {
 void tui_launch_settings(void) {
     int cat = 0;
     for (;;) {
-        tui_draw_base("BF64 v2.0 - System Settings", "UP/DOWN=Select   ENTER/1/2=Open   ESC=Close");
+        tui_draw_base("BF64 v2.1 - System Settings", "UP/DOWN=Select   ENTER/1/2=Open   ESC=Close");
         tui_draw_dialog("System Settings");
         vga_print_center(8, "Select a system configuration category:", SM_HDR);
         tui_draw_2opt(cat, "[1] Interpreter Engine", "[2] Shell Appearance");
         const char *cur_str = (cat == 0)
-            ? (g_vm_opt_mode ? "Active: Optimize (64 KB 3-Pass IR Engine)" : "Active: Classic (Standard 1:1 VM)")
-            : (g_shell_mode  ? "Active: Extended (80x25 Black/White)"      : "Active: Classic BF64 (Blue Screen)");
+            ? (g_vm_opt_mode ? "Active: Optimize (Accelerated Engine)" : "Active: Classic (Standard Interpreter)")
+            : (g_shell_mode  ? "Active: Extended Console (Black/White)" : "Active: Classic BF64 (Blue Screen)");
         vga_print_center(15, cur_str, SM_YEL);
 
         uint16_t k = kbd_getkey();
@@ -156,23 +156,23 @@ void tui_launch_settings(void) {
         /* Submenu */
         int sel = (cat == 0) ? g_vm_opt_mode : g_shell_mode;
         for (;;) {
-            tui_draw_base(cat == 0 ? "BF64 v2.0 - Interpreter Engine" : "BF64 v2.0 - Shell Appearance",
+            tui_draw_base(cat == 0 ? "BF64 v2.1 - Interpreter Engine" : "BF64 v2.1 - Shell Appearance",
                           "UP/DOWN=Select   ENTER/1/2=Save   ESC/BS=Back");
             tui_draw_dialog(cat == 0 ? "Interpreter Engine" : "Shell Appearance");
             vga_print_center(8, cat == 0 ? "Select Brainfuck execution engine:" : "Select shell display theme:", SM_HDR);
             vga_print_center(9, (cat == 0)
-                ? (g_vm_opt_mode ? "Active: Optimize (64 KB 3-Pass IR Engine)" : "Active: Classic (Standard 1:1 VM)")
-                : (g_shell_mode  ? "Active: Extended (80x25 Black/White)"      : "Active: Classic BF64 (Blue Screen)"), SM_YEL);
+                ? (g_vm_opt_mode ? "Active: Optimize (Accelerated Engine)" : "Active: Classic (Standard Interpreter)")
+                : (g_shell_mode  ? "Active: Extended Console (Black/White)" : "Active: Classic BF64 (Blue Screen)"), SM_YEL);
             if (cat == 0) {
-                tui_draw_2opt(sel, "[1] Classic  (Standard 1:1 Interpreter)",
-                                   "[2] Optimize (64 KB 3-Pass IR Engine)");
+                tui_draw_2opt(sel, "[1] Classic  (Standard Interpreter)",
+                                   "[2] Optimize (Accelerated Engine)");
                 vga_print_center(15, sel == 0 ? "Standard step-by-step execution (Default)."
-                                              : "Pre-compiles loops via 3-pass IR for maximum speed.", SM_YEL);
+                                              : "Optimizes loops automatically for maximum speed.", SM_YEL);
             } else {
                 tui_draw_2opt(sel, "[1] Classic BF64 (Blue Screen)",
-                                   "[2] Extended     (80x25 Black/White Console)");
+                                   "[2] Extended     (Black/White Console)");
                 vga_print_center(15, sel == 0 ? "Classic blue BF64 interface (Default)."
-                                              : "Clean 80x25 high-contrast monochrome console.", SM_YEL);
+                                              : "Clean high-contrast monochrome console.", SM_YEL);
             }
 
             uint16_t sk = kbd_getkey();
@@ -199,9 +199,9 @@ static int tui_select_drive(const char *win_title, const char *box_title, const 
     int sel = 0;
     int top = 0;
     for (;;) {
-        tui_draw_base(win_title, "Scanning storage controllers... Please wait.");
+        tui_draw_base(win_title, "Scanning storage devices... Please wait.");
         tui_draw_dialog(box_title);
-        vga_print_center(11, "Scanning IDE, SATA (AHCI), and Floppy drives...", SM_HDR);
+        vga_print_center(11, "Scanning IDE, SATA, and Floppy drives...", SM_HDR);
         ata_rescan();
         cnt = 0;
         for (int idx = 0; idx < (int)MAX_ALL_DRIVES; idx++) {
@@ -218,7 +218,7 @@ static int tui_select_drive(const char *win_title, const char *box_title, const 
             tui_draw_base(win_title, "UP/DOWN=Select   ENTER=Continue   R=Refresh   ESC=Close");
             tui_draw_dialog(box_title);
             vga_print_center(7, hint, SM_YEL);
-            vga_print_at(9, 12, "DETECTED VOLUMES (USED/TOTAL KB, SLOTS):", SM_HDR);
+            vga_print_at(9, 12, "AVAILABLE VOLUMES (FILE SYSTEM, USED/TOTAL KB):", SM_HDR);
 
             if (cnt == 0) {
                 vga_print_center(12, "No storage volumes detected. Insert media and press R.", SM_RED);
@@ -245,12 +245,12 @@ static int tui_select_drive(const char *win_title, const char *box_title, const 
 static bool tui_format_one_drive(const DriveInfo *d) {
     if (d->ata_idx == 0) {
         pak_tui_notice("Access Denied: System volume (C:) is write-protected.", SM_RED,
-                       "Boot BF64 v2.0 Setup floppy to reinstall or repair C:.", SM_YEL);
+                       "Boot BF64 v2.1 Setup floppy to reinstall or repair C:.", SM_YEL);
         return false;
     }
     if (d->is_bf64exec || d->is_bf64app) {
-        pak_tui_notice(d->is_bf64app ? "Protected Media: Cannot format bf64app disk."
-                                     : "Protected Media: Cannot format bf64exec disk.", SM_RED,
+        pak_tui_notice(d->is_bf64app ? "Protected Media: Cannot format application disk."
+                                     : "Protected Media: Cannot format bootable disk.", SM_RED,
                        "Insert a blank or data disk and try again.", SM_YEL);
         return false;
     }
@@ -259,10 +259,10 @@ static bool tui_format_one_drive(const DriveInfo *d) {
     for (;;) {
         tui_clear_dialog();
         tui_draw_status("UP/DOWN=Select   ENTER=Continue   1/2=Pick   ESC/BS=Back");
-        vga_print_center(8, "Select format method:", SM_HDR);
+        vga_print_center(8, "Select format method (BFFS):", SM_HDR);
         tui_draw_2opt(mode, "[1] Quick Format (Initialize File System)",
                             "[2] Full Format  (Erase & Verify All Sectors)");
-        vga_print_center(15, mode == 0 ? "Quick: Initializes BF64FS metadata only."
+        vga_print_center(15, mode == 0 ? "Quick: Initializes BFFS file system tables."
                                        : "Full : Erases and verifies every disk sector.", SM_YEL);
         uint16_t k = kbd_getkey();
         if (k == KEY_ESC || k == KEY_BS) return false;
@@ -275,7 +275,7 @@ static bool tui_format_one_drive(const DriveInfo *d) {
         tui_clear_dialog();
         tui_draw_status("Y=Format   N/ESC=Cancel");
         vga_print_center(9,  "WARNING: Formatting permanently erases all data!", SM_YEL);
-        vga_print_center(12, mode == 0 ? "Format Type : Quick Format" : "Format Type : Full Format", SM_HDR);
+        vga_print_center(12, mode == 0 ? "Format Type : BFFS Quick Format" : "Format Type : BFFS Full Format", SM_HDR);
         vga_print_center(15, "Proceed with disk format? [Y/N]", SM_HDR);
         if (!pak_tui_wait_yn()) continue;
 
@@ -283,9 +283,9 @@ static bool tui_format_one_drive(const DriveInfo *d) {
         tui_draw_status("Formatting volume... Please wait.");
         s_bar_label = "Sectors processed: ";
         tui_draw_bar_frame();
-        uint16_t slots = 0;
+        uint16_t files = 0;
         bool ok = fs_format_drive(d->ata_idx, 0, d->total_sectors, mode == 1,
-                                  &slots, tui_phase_cb, tui_update_bar);
+                                  &files, tui_phase_cb, tui_update_bar);
         pak_tui_notice(ok ? "Volume formatted successfully." : "Format Failed: Disk I/O or verification error.",
                        ok ? SM_GRN : SM_RED, NULL, SM_TEXT);
         return true;
@@ -301,7 +301,7 @@ void tui_launch_format(char target_letter) {
             vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
             return;
         }
-        tui_draw_base("BF64 v2.0 - Disk Format Utility", "Disk Format Utility");
+        tui_draw_base("BF64 v2.1 - Disk Format Utility", "Disk Format Utility");
         tui_draw_dialog("Disk Format Utility");
         (void)tui_format_one_drive(&di);
         tui_exit_to_shell();
@@ -310,7 +310,7 @@ void tui_launch_format(char target_letter) {
 
     DriveInfo drvs[MAX_ALL_DRIVES];
     for (;;) {
-        int idx = tui_select_drive("BF64 v2.0 - Disk Format Utility", "Disk Format Utility",
+        int idx = tui_select_drive("BF64 v2.1 - Disk Format Utility", "Disk Format Utility",
                                    "Select a volume and press ENTER to format.", drvs);
         if (idx < 0) break;
         (void)tui_format_one_drive(&drvs[idx]);
@@ -320,20 +320,25 @@ void tui_launch_format(char target_letter) {
 
 static void tui_defrag_one_drive(const DriveInfo *d) {
     if (d->is_bf64exec || d->is_bf64app) {
-        pak_tui_notice(d->is_bf64app ? "Protected Media: Cannot defragment bf64app disk."
-                                     : "Protected Media: Cannot defragment bf64exec disk.", SM_RED, NULL, SM_TEXT);
+        pak_tui_notice(d->is_bf64app ? "Protected Media: Cannot optimize application disk."
+                                     : "Protected Media: Cannot optimize bootable disk.", SM_RED, NULL, SM_TEXT);
+        return;
+    }
+    if (d->formatted && d->fs_type == FS_BF64FS) {
+        pak_tui_notice("Legacy BF64FS volume is read-only.", SM_YEL,
+                       "Run CONVERT to upgrade this volume to BFFS first.", SM_TEXT);
         return;
     }
     tui_clear_dialog();
     tui_draw_status("Y=Optimize   N/ESC=Cancel");
-    vga_print_center(10, "Compacts stored program slots and cleans unused entries.", SM_TEXT);
+    vga_print_center(10, "Optimizes file storage layout on this BFFS volume.", SM_TEXT);
     vga_print_center(14, "Optimize this volume now? [Y/N]", SM_HDR);
     if (!pak_tui_wait_yn()) return;
 
     tui_clear_dialog();
     tui_draw_status("Optimizing volume... Please wait.");
     vga_print_center(11, "Optimizing disk layout...", SM_HDR);
-    s_bar_label = "Slots processed: ";
+    s_bar_label = "Progress: ";
     tui_draw_bar_frame();
 
     uint16_t mv = 0, cln = 0;
@@ -351,7 +356,7 @@ void tui_launch_defrag(char target_letter) {
             vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
             return;
         }
-        tui_draw_base("BF64 v2.0 - Disk Defragmenter", "Disk Defragmenter");
+        tui_draw_base("BF64 v2.1 - Disk Defragmenter", "Disk Defragmenter");
         tui_draw_dialog("Disk Defragmenter");
         tui_defrag_one_drive(&di);
         tui_exit_to_shell();
@@ -360,10 +365,78 @@ void tui_launch_defrag(char target_letter) {
 
     DriveInfo drvs[MAX_ALL_DRIVES];
     for (;;) {
-        int idx = tui_select_drive("BF64 v2.0 - Disk Defragmenter", "Disk Defragmenter",
+        int idx = tui_select_drive("BF64 v2.1 - Disk Defragmenter", "Disk Defragmenter",
                                    "Select a volume and press ENTER to optimize.", drvs);
         if (idx < 0) break;
         tui_defrag_one_drive(&drvs[idx]);
+    }
+    tui_exit_to_shell();
+}
+
+static void tui_convert_one_drive(const DriveInfo *d) {
+    if (d->is_bf64exec || d->is_bf64app) {
+        pak_tui_notice("Protected Media: Cannot convert application or boot disk.", SM_RED, NULL, SM_TEXT);
+        return;
+    }
+    if (!d->formatted) {
+        pak_tui_notice("Volume is unformatted. Use FORMAT to initialize BFFS.", SM_YEL, NULL, SM_TEXT);
+        return;
+    }
+    if (d->fs_type == FS_BFFS) {
+        pak_tui_notice("This volume is already using BFFS.", SM_GRN, NULL, SM_TEXT);
+        return;
+    }
+
+    tui_clear_dialog();
+    tui_draw_status("Y=Convert to BFFS   N/ESC=Cancel");
+    vga_print_center(9,  "Upgrades a legacy BF64FS volume to BFFS without data loss.", SM_YEL);
+    vga_print_center(11, d->ata_idx == 0 ? "System volume C: will be upgraded to a unified BFFS disk."
+                                         : "All existing files will be preserved on the new BFFS volume.", SM_TEXT);
+    vga_print_center(15, "Convert this volume to BFFS now? [Y/N]", SM_HDR);
+    if (!pak_tui_wait_yn()) return;
+
+    tui_clear_dialog();
+    tui_draw_status("Converting volume to BFFS... Please wait.");
+    s_bar_label = "Progress: ";
+    tui_draw_bar_frame();
+
+    uint16_t mig = 0;
+    bool ok = fs_migrate_bf64fs_to_bffs(d->ata_idx, d->ata_idx == 0, &mig, tui_phase_cb, tui_update_bar);
+    if (ok) {
+        char msg[48];
+        int p = 0;
+        msg[0] = 0;
+        pak_sb_append(msg, &p, (int)sizeof(msg), "Conversion complete: ");
+        pak_sb_u32(msg, &p, (int)sizeof(msg), mig);
+        pak_sb_append(msg, &p, (int)sizeof(msg), " file(s) preserved.");
+        pak_tui_notice(msg, SM_GRN, NULL, SM_TEXT);
+    } else {
+        pak_tui_notice("Conversion Failed: Disk I/O or memory error.", SM_RED, NULL, SM_TEXT);
+    }
+}
+
+void tui_launch_convert(char target_letter) {
+    if (target_letter != 0) {
+        uint8_t dev_id = 0;
+        DriveInfo di;
+        ata_init();
+        if (!fs_letter_to_dev_id(target_letter, &dev_id) || !fs_probe_drive(dev_id, &di)) {
+            vga_shell_puts("\n?DEVICE NOT PRESENT ERROR");
+            return;
+        }
+        tui_draw_base("BF64 v2.1 - BFFS Migration Utility", "BF64FS -> BFFS Converter");
+        tui_draw_dialog("BF64FS -> BFFS Migration");
+        tui_convert_one_drive(&di);
+        tui_exit_to_shell();
+        return;
+    }
+
+    DriveInfo drvs[MAX_ALL_DRIVES];
+    for (;;) {
+        int idx = tui_select_drive("BF64 v2.1 - BFFS Migration Utility", "BF64FS -> BFFS Migration",
+                                   "Select a legacy BF64FS volume to migrate to BFFS.", drvs);
+        if (idx < 0) break;
+        tui_convert_one_drive(&drvs[idx]);
     }
     tui_exit_to_shell();
 }
@@ -397,7 +470,7 @@ void tui_launch_exec(char target_letter) {
         vga_shell_puts("\n?NOT A BF64EXEC/APP DISK ERROR");
         return;
     }
-    if (!tui_confirm_window("BF64 v2.0 - Run External Media", "Boot bf64exec Media",
+    if (!tui_confirm_window("BF64 v2.1 - Run External Media", "Boot bf64exec Media",
                             "16-bit bootable media (bf64exec) detected.",
                             "Switches CPU into 16-bit Real Mode compatibility mode.",
                             "Boot from this bf64exec disk? [Y/N]",
@@ -436,29 +509,29 @@ static void tui_installer_wait_reboot_or_retry(const char *msg, uint8_t attr, bo
 
 static const char *const s_tour_pages[6] = {
     /* Page 1: Welcome */
-    "Welcome to BF64 v2.0 Setup.\n\n"
-    "This Setup installs BF64 Operating System v2.0, a fast\n"
-    "32-bit Protected Mode OS with an interactive shell and VM.\n\n"
+    "Welcome to BF64 v2.1 Setup.\n\n"
+    "This Setup installs BF64 Operating System v2.1, a fast\n"
+    "32-bit Protected Mode OS powered by BFFS v1.\n\n"
     "During installation, Setup will:\n"
     "  * Detect your IDE or SATA (AHCI) hard disk\n"
-    "  * Partition 1 (64 KB, Active): BF64 v2.0 PM32 Kernel\n"
-    "  * Partition 2 (BF64FS): 16 KB program storage slots\n"
-    "  * Install the multi-sector Master Boot Record (MBR)\n\n"
+    "  * Create a Unified BFFS Disk (System 64 KB + Data)\n"
+    "  * 4 KB Linked-List Clusters & 24-Character Filenames\n"
+    "  * Optional BF64FS -> BFFS Migration on Upgrade\n\n"
     "SPACE=Overview   S=Skip to Install   ESC=Exit Setup",
 
     /* Page 2: Architecture */
-    "System Overview - BF64 v2.0 Architecture\n\n"
-    "BF64 v2.0 runs natively in 32-bit Flat Protected Mode\n"
+    "System Overview - BF64 v2.1 Architecture\n\n"
+    "BF64 v2.1 runs natively in 32-bit Flat Protected Mode\n"
     "with direct bare-metal drivers and zero BIOS runtime calls.\n\n"
     "  * High-Speed 32-bit Kernel (C + x86 Assembly, < 64 KB)\n"
-    "    VGA, PS/2 8042, IDE PIO, SATA AHCI, FDC, BF64FS & TUI.\n"
+    "    VGA, PS/2 8042, IDE PIO, SATA AHCI, FDC, BFFS & TUI.\n"
     "  * Hybrid Static + Dynamic PAK Runtime (@ 0x00000600)\n"
     "    Exports kernel packs (tui.pak) & loads external DLLs.\n"
     "  * Dual Brainfuck Engines & Dual-Phase Startup Check\n"
     "    Classic / 3-Pass IR Engine + Real & Protected POST.",
 
     /* Page 3: Memory & Storage */
-    "32-Bit Memory Map & Storage Architecture\n\n"
+    "32-Bit Memory Map & BFFS Storage Architecture\n\n"
     "[32-Bit Flat Protected Mode Layout]\n"
     "  0x00000500  BootInfo & 0x0600 Hybrid PAK Registry\n"
     "  0x00007E00  Stage 2 Real Mode Check & PM32 Switch\n"
@@ -466,9 +539,9 @@ static const char *const s_tour_pages[6] = {
     "  0x00058000  Dynamic .pak DLL Pool (64 KB)\n"
     "  0x00068000  External 32-bit BF64APP Region (112 KB)\n"
     "  0x00090000  32-bit Stack  |  0x000B8000 VGA 80x25\n\n"
-    "[Storage Volumes]\n"
+    "[BFFS v1 & Legacy BF64FS Storage]\n"
     "  A:, B:      Hot-pluggable 1.44 MB Floppy (82077AA)\n"
-    "  C:..Z:      Auto-detected IDE (PIO) & SATA (AHCI)",
+    "  C:..Z:      IDE/SATA (BFFS R/W, legacy BF64FS Read-Only)",
 
     /* Page 4: Commands 1/2 */
     "Command Reference (1/2) : Editor & System\n\n"
@@ -483,14 +556,14 @@ static const char *const s_tour_pages[6] = {
     "  UP/DOWN / ESC   Recall command history / Clear line",
 
     /* Page 5: Commands 2/2 */
-    "Command Reference (2/2) : Storage & Disk Utilities\n\n"
-    "  DIR             List all drives (A:/B: & C:..Z:)\n"
-    "  DIR X:          List saved programs & free slots\n"
-    "  SAVE \"X:NAME\"   Save program to a 16 KB disk slot\n"
-    "  LOAD \"X:NAME\"   Load program (\"A:*\"=1st, \"A:$\"=DIR)\n"
-    "  DEL \"X:NAME\"    Delete program slot (alias: SCRATCH)\n"
-    "  FORMAT [X:]     Format disk (protects C:/bf64app)\n"
-    "  DEFRAG [X:]     Compact slots & clean unused space\n\n"
+    "Command Reference (2/2) : BFFS Storage & Disk Utilities\n\n"
+    "  DIR / DIR X:    List all drives / List files on X:\n"
+    "  SAVE \"X:NAME\"   Save to BFFS (4KB clusters, 24-ch name)\n"
+    "  LOAD \"X:NAME\"   Load BFFS/BF64FS (\"A:*\"=1st, \"A:$\"=DIR)\n"
+    "  DEL \"X:NAME\"    Delete BFFS file (alias: SCRATCH)\n"
+    "  FORMAT [X:]     Format disk as BFFS (protects C:/app)\n"
+    "  DEFRAG [X:]     Compact BFFS linked-list cluster chains\n"
+    "  CONVERT [X:]    Migrate legacy BF64FS volume to BFFS\n\n"
     "  Settings persist on C: and load automatically on boot.",
 
     /* Page 6: Brainfuck & Notice */
@@ -502,7 +575,7 @@ static const char *const s_tour_pages[6] = {
     "  [ / ]   Loop while current cell is non-zero\n\n"
     "[Before You Install]\n"
     "  ! Clean Install erases ALL data on Hard Disk 0.\n"
-    "  ! Existing BF64 installs can Upgrade keeping C: data.\n\n"
+    "  ! Existing BF64FS installs can Upgrade & Migrate to BFFS.\n\n"
     "Press SPACE to continue to Installation."
 };
 
@@ -514,7 +587,7 @@ static bool tui_run_setup_tour(void) {
             : (page == 5
                 ? "SPACE=Continue to Install   BACKSPACE=Prev   ESC=Exit"
                 : "SPACE=Next   BACKSPACE=Prev   S=Skip   ESC=Exit");
-        tui_draw_base("BF64 v2.0 - Setup", st);
+        tui_draw_base("BF64 v2.1 - Setup", st);
         vga_fill_rect(2, 0, 23, 79, ' ', SM_TEXT);
         vga_print_at(3, 4, s_tour_pages[page], SM_TEXT);
         char pinfo[16] = "Page 1 of 6";
@@ -535,8 +608,8 @@ static bool tui_run_setup_tour(void) {
 
 void tui_run_installer(void) {
     for (;;) {
-        tui_draw_base("BF64 v2.0 - Setup", "Scanning storage controllers... Please wait.");
-        tui_draw_dialog("BF64 v2.0 Setup");
+        tui_draw_base("BF64 v2.1 - Setup", "Scanning storage controllers... Please wait.");
+        tui_draw_dialog("BF64 v2.1 Setup");
         vga_print_center(11, "Detecting IDE/SATA hard disk...", SM_HDR);
 
         ata_rescan();
@@ -547,37 +620,41 @@ void tui_run_installer(void) {
         }
 
         if (!tui_run_setup_tour()) {
-            tui_draw_base("BF64 v2.0 - Setup", "Setup cancelled.");
-            tui_draw_dialog("BF64 v2.0 Setup");
+            tui_draw_base("BF64 v2.1 - Setup", "Setup cancelled.");
+            tui_draw_dialog("BF64 v2.1 Setup");
             tui_installer_wait_reboot_or_retry("Setup cancelled by user.", SM_YEL, true);
             continue;
         }
 
         uint32_t p1_lba = 0, p1_cnt = 0, p2_lba = 0;
-        int exist = fs_detect_existing_c(&p1_lba, &p1_cnt, &p2_lba);
+        uint8_t fs_type = FS_NONE;
+        int exist = fs_detect_existing_c(&p1_lba, &p1_cnt, &p2_lba, &fs_type);
 
         int action = 1; /* 0 = Upgrade, 1 = Clean, 2 = Uninstall */
         if (exist > 0) {
-            action = (exist == 2) ? 0 : 1;
+            action = (exist >= 2) ? 0 : 1;
             bool cancelled = false;
             for (;;) {
-                tui_draw_base("BF64 v2.0 - Setup", "UP/DOWN=Select  ENTER/1-3=Choose  ESC=Exit");
-                tui_draw_dialog("BF64 v2.0 Setup");
-                vga_print_center(8, "Existing BF64 installation detected on Hard Disk 0.", SM_YEL);
+                tui_draw_base("BF64 v2.1 - Setup", "UP/DOWN=Select  ENTER/1-3=Choose  ESC=Exit");
+                tui_draw_dialog("BF64 v2.1 Setup");
+                vga_print_center(8, (exist == 3)
+                    ? "Existing BF64 (Unified BFFS) detected on Hard Disk 0."
+                    : "Existing BF64 (Legacy BF64FS) detected on Hard Disk 0.", SM_YEL);
 
                 const char *opts[3] = {
-                    (exist == 2) ? "[1] Upgrade / Repair BF64 v2.0 (Keep Data)"
+                    (exist >= 2) ? "[1] Upgrade / Repair BF64 v2.1 (Keep Data)"
                                  : "[1] Upgrade Unavailable (System Partition < 64 KB)",
-                    "[2] Clean Install (Erase Entire Hard Disk)",
+                    "[2] Clean Install (Unified BFFS, Erase Disk)",
                     "[3] Uninstall BF64 OS (Remove from Disk)"
                 };
                 for (int i = 0; i < 3; i++) {
                     pak_tui_draw_menu_row(10 + i, action == i, opts[i]);
                 }
                 const char *desc = (action == 0)
-                    ? (exist == 2 ? "Updates System Partition only; preserves C: files & settings."
-                                  : "Existing system partition is too small. Use Clean Install.")
-                    : (action == 1 ? "Repartitions and formats the entire hard disk."
+                    ? (exist == 3 ? "Updates System Area only; preserves BFFS files & settings."
+                       : (exist == 2 ? "Updates OS; offers BF64FS -> BFFS migration (Keep Data)."
+                                     : "Existing system partition is too small. Use Clean Install."))
+                    : (action == 1 ? "Creates a Unified BFFS volume and formats Hard Disk 0."
                                    : "Removes BF64 bootloader, kernel, and file system.");
                 vga_print_center(15, desc, SM_YEL);
 
@@ -590,7 +667,7 @@ void tui_run_installer(void) {
                 else if (k == '3') action = 2;
                 else if (k != KEY_ENTER) continue;
 
-                if (action == 0 && exist != 2) continue;
+                if (action == 0 && exist < 2) continue;
                 break;
             }
             if (cancelled) {
@@ -601,21 +678,21 @@ void tui_run_installer(void) {
 
         if (action == 2) {
             /* 2-step double check uninstall */
-            if (!tui_confirm_window("BF64 v2.0 - Uninstall", "Uninstall BF64 Operating System",
+            if (!tui_confirm_window("BF64 v2.1 - Uninstall", "Uninstall BF64 Operating System",
                                     "WARNING: Uninstall BF64 OS (Step 1 of 2)",
-                                    "Removes MBR bootloader, OS kernel & BF64FS volume.",
+                                    "Removes MBR bootloader, OS kernel & BFFS/BF64FS volume.",
                                     "Remove BF64 OS from Hard Disk 0? [Y/N]",
                                     "Y=Continue   N/ESC=Back")) {
                 continue;
             }
-            if (!tui_confirm_window("BF64 v2.0 - Uninstall", "Final Confirmation",
+            if (!tui_confirm_window("BF64 v2.1 - Uninstall", "Final Confirmation",
                                     "FINAL CHECK (Step 2 of 2): Permanent OS Removal",
                                     "All BF64 system files and stored programs will be lost!",
                                     "Confirm permanent removal of BF64? [Y/N]",
                                     "Y=Uninstall   N/ESC=Back")) {
                 continue;
             }
-            tui_draw_base("BF64 v2.0 - Uninstall", "Removing BF64 Operating System... Please wait.");
+            tui_draw_base("BF64 v2.1 - Uninstall", "Removing BF64 Operating System... Please wait.");
             tui_draw_dialog("Uninstall BF64 Operating System");
             bool ok = fs_uninstall_hdd(tui_phase_cb);
             if (ok) {
@@ -628,11 +705,12 @@ void tui_run_installer(void) {
 
         bool upgrade = (action == 0);
         bool full_fmt = false;
+        bool migrate_to_bffs = false;
         if (!upgrade) {
-            if (!tui_confirm_window("BF64 v2.0 - Setup", "BF64 v2.0 Setup",
+            if (!tui_confirm_window("BF64 v2.1 - Setup", "BF64 v2.1 Setup",
                                     "WARNING: All existing data on Hard Disk 0 will be lost!",
-                                    "Partition 1: 64 KB (System) | Partition 2: BF64FS Data",
-                                    "Install BF64 Operating System v2.0 on Disk 0? [Y/N]",
+                                    "Unified BFFS Disk: System (64 KB) + 4 KB Clusters",
+                                    "Install BF64 Operating System v2.1 on Disk 0? [Y/N]",
                                     "Y=Continue   N/ESC=Cancel")) {
                 if (exist > 0) continue;
                 tui_installer_wait_reboot_or_retry("Installation cancelled by user.", SM_YEL, true);
@@ -641,11 +719,11 @@ void tui_run_installer(void) {
             int m = 0;
             bool back = false;
             for (;;) {
-                tui_draw_base("BF64 v2.0 - Setup", "UP/DOWN=Select  ENTER/1/2=Start  ESC=Cancel");
-                tui_draw_dialog("BF64 v2.0 Setup");
-                vga_print_center(8, "Select format option for Hard Disk 0:", SM_HDR);
-                tui_draw_2opt(m, "[1] Format volume using BF64FS (Quick)",
-                                 "[2] Format volume using BF64FS (Full)");
+                tui_draw_base("BF64 v2.1 - Setup", "UP/DOWN=Select  ENTER/1/2=Start  ESC=Cancel");
+                tui_draw_dialog("BF64 v2.1 Setup");
+                vga_print_center(8, "Select BFFS format option for Hard Disk 0:", SM_HDR);
+                tui_draw_2opt(m, "[1] Format Unified Volume using BFFS (Quick)",
+                                 "[2] Format Unified Volume using BFFS (Full)");
                 uint16_t k = kbd_getkey();
                 if (k == KEY_ESC) { back = true; break; }
                 if (k == KEY_UP) { m = 0; continue; }
@@ -658,62 +736,75 @@ void tui_run_installer(void) {
             }
             if (back) continue;
         } else {
-            if (!tui_confirm_window("BF64 v2.0 - Upgrade", "Upgrade BF64 v2.0",
-                                    "Upgrade / Repair BF64 v2.0 (System Partition Only)",
-                                    "Partition 2 programs and user settings will be kept.",
-                                    "Proceed with BF64 v2.0 upgrade? [Y/N]",
+            if (!tui_confirm_window("BF64 v2.1 - Upgrade", "Upgrade BF64 v2.1",
+                                    "Upgrade / Repair BF64 v2.1 (Preserve User Data)",
+                                    (exist == 3) ? "Unified BFFS volume and settings will be preserved."
+                                                 : "Legacy BF64FS programs and settings will be preserved.",
+                                    "Proceed with BF64 v2.1 upgrade? [Y/N]",
                                     "Y=Upgrade   N/ESC=Back")) {
                 continue;
             }
+            if (exist == 2) {
+                migrate_to_bffs = tui_confirm_window(
+                    "BF64 v2.1 - BFFS Migration", "Migrate BF64FS to BFFS",
+                    "Legacy BF64FS detected on C: (Read-Only in v2.1).",
+                    "BFFS adds 4 KB clusters, 24-ch names & Unified System Disk.",
+                    "Migrate C: from BF64FS to BFFS now? [Y/N]",
+                    "Y=Migrate to BFFS (Recommended)   N=Keep BF64FS (RO)");
+            }
         }
 
-        tui_draw_base("BF64 v2.0 - Setup",
-                      upgrade ? "Please wait while Setup upgrades BF64 v2.0..."
-                              : "Please wait while Setup installs BF64 v2.0...");
-        tui_draw_dialog("BF64 v2.0 Setup");
+        tui_draw_base("BF64 v2.1 - Setup",
+                      upgrade ? "Please wait while Setup upgrades BF64 v2.1..."
+                              : "Please wait while Setup installs BF64 v2.1...");
+        tui_draw_dialog("BF64 v2.1 Setup");
 
-        /* Print Target Disk & Partition Summary */
+        /* Print Target Disk & Volume Summary */
         uint32_t eff_secs = (total_secs > MAX_TARGET_SECTORS) ? MAX_TARGET_SECTORS : total_secs;
         char line[64];
         int lp = 0;
         line[0] = 0;
-        pak_sb_append(line, &lp, (int)sizeof(line), "Target Disk Sectors : ");
-        pak_sb_u32(line, &lp, (int)sizeof(line), eff_secs);
+        pak_sb_append(line, &lp, (int)sizeof(line), "Target Disk Size    : ");
+        pak_sb_u32(line, &lp, (int)sizeof(line), eff_secs >> 1);
+        pak_sb_append(line, &lp, (int)sizeof(line), " KB");
         vga_print_at(7, 12, line, SM_TEXT);
-        vga_print_at(8, 12, "Partition 1 (System): LBA 1..128 (64 KB, Active)", SM_TEXT);
-        if (!upgrade && eff_secs > P2_DEFAULT_LBA + 34U) {
-            uint32_t p2_secs = eff_secs - P2_DEFAULT_LBA;
-            uint16_t slots = 0, dsecs = 0;
-            fs_calc_geom(p2_secs, &slots, &dsecs);
+        vga_print_at(8, 12, "System Volume       : Primary Active (BFFS)", SM_TEXT);
+        if (!upgrade && eff_secs > 64U) {
+            uint32_t clusters = 0, fsecs = 0, dsecs = 0;
+            bffs_calc_geom(eff_secs - 1U, &clusters, &fsecs, &dsecs);
             lp = 0;
             line[0] = 0;
-            pak_sb_append(line, &lp, (int)sizeof(line), "Partition 2 (Data)  : ");
-            pak_sb_u32(line, &lp, (int)sizeof(line), p2_secs);
-            pak_sb_append(line, &lp, (int)sizeof(line), " sec (");
-            pak_sb_u32(line, &lp, (int)sizeof(line), slots);
-            pak_sb_append(line, &lp, (int)sizeof(line), " slots x 16 KB)");
+            pak_sb_append(line, &lp, (int)sizeof(line), "Usable Capacity     : ");
+            pak_sb_u32(line, &lp, (int)sizeof(line), clusters << 2);
+            pak_sb_append(line, &lp, (int)sizeof(line), " KB (up to ");
+            pak_sb_u32(line, &lp, (int)sizeof(line), dsecs * 8U);
+            pak_sb_append(line, &lp, (int)sizeof(line), " files)");
             vga_print_at(9, 12, line, SM_TEXT);
         } else if (upgrade) {
-            vga_print_at(9, 12, "Partition 2 (Data)  : Preserved (Upgrade Mode)", SM_YEL);
+            vga_print_at(9, 12, migrate_to_bffs
+                ? "File System Action  : Upgrade BF64FS -> BFFS (Keep Data)"
+                : "File System Action  : Preserved (Upgrade Mode)", SM_YEL);
         }
 
-        s_bar_label = "Sectors processed: ";
+        s_bar_label = "Progress: ";
         tui_draw_bar_frame();
-        bool ok = fs_install_hdd(full_fmt, upgrade, tui_phase_cb, tui_update_bar);
+        bool ok = fs_install_hdd(full_fmt, upgrade, migrate_to_bffs, tui_phase_cb, tui_update_bar);
         if (ok) {
             tui_installer_wait_reboot_or_retry(
-                upgrade ? "BF64 v2.0 upgrade completed. User data preserved."
-                        : "BF64 v2.0 installation completed successfully.",
+                upgrade ? (migrate_to_bffs
+                    ? "BF64 v2.1 upgrade & BFFS migration completed."
+                    : "BF64 v2.1 upgrade completed. User data preserved.")
+                        : "BF64 v2.1 (Unified BFFS) installation completed.",
                 SM_GRN, false);
         } else {
-            tui_installer_wait_reboot_or_retry("ERROR: Installation failed (HDD I/O or verify error).", SM_RED, true);
+            tui_installer_wait_reboot_or_retry("ERROR: Installation/Migration failed (HDD I/O error).", SM_RED, true);
         }
     }
 }
 
 void tui_reboot(void) {
     if (g_prog_ram[0] != 0) {
-        if (!tui_confirm_window("BF64 v2.0 - System Restart", "Restart Computer",
+        if (!tui_confirm_window("BF64 v2.1 - System Restart", "Restart Computer",
                                 "WARNING: Unsaved program in memory.",
                                 "Unsaved changes in Program RAM will be lost.",
                                 "Restart the computer now? [Y/N]",
@@ -727,7 +818,7 @@ void tui_reboot(void) {
 
 void tui_shutdown(void) {
     if (g_prog_ram[0] != 0) {
-        if (!tui_confirm_window("BF64 v2.0 - Shut Down", "Shut Down Computer",
+        if (!tui_confirm_window("BF64 v2.1 - Shut Down", "Shut Down Computer",
                                 "WARNING: Unsaved program in memory.",
                                 "Unsaved changes in Program RAM will be lost.",
                                 "Shut down the computer now? [Y/N]",

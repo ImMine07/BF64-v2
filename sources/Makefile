@@ -4,7 +4,7 @@ LD      := ld
 AR      := ar
 OBJCOPY := objcopy
 
-CFLAGS  := -m32 -ffreestanding -O2 -Wall -Wextra -fno-pic -fno-pie \
+CFLAGS  := -m32 -ffreestanding -Os -Wall -Wextra -fno-pic -fno-pie \
            -fno-stack-protector -fno-builtin -mno-sse -mno-mmx
 ASFLAGS := --32
 LDFLAGS := -m elf_i386 -z noexecstack --no-warn-rwx-segments
@@ -53,6 +53,12 @@ rm16_data.c: rm16_tramp.bin tools/build_img.py
 
 entry.o: entry.S
 	$(AS) $(ASFLAGS) -o $@ $<
+
+bf_vm.o: bf_vm.c bf64.h pak/bf64_pak.h pak/pak_abi.h
+	$(CC) $(CFLAGS) -O2 -c -o $@ $<
+
+ata.o: ata.c bf64.h pak/bf64_pak.h pak/pak_abi.h
+	$(CC) $(CFLAGS) -O2 -c -o $@ $<
 
 %.o: %.c bf64.h pak/bf64_pak.h pak/pak_abi.h
 	$(CC) $(CFLAGS) -c -o $@ $<

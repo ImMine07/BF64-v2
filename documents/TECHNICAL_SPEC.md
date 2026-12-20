@@ -1,18 +1,18 @@
-# BF64 v2.0 운영체제 기술 명세서 (Technical Specification)
+# BF64 v2.1 운영체제 기술 명세서 (Technical Specification)
 
-- **문서 버전**: 2.0 (BF64 v2.0 정식 릴리스 기준)
+- **문서 버전**: 2.1 (BF64 v2.1 정식 릴리스 기준)
 - **대상 아키텍처**: IA-32 (x86 32-bit Flat Protected Mode, Ring 0)
-- **프로젝트 경로**: `/home/antigravity/bf64_pm32/`
+- **소스 경로**: `sources/`
 
 ---
 
 ## 1. 시스템 개요
 
-**BF64 v2.0**은 32비트 플랫 보호 모드(Flat Protected Mode) 기반의 독립형(Bare-metal) 운영체제로, 다음 핵심 서브시스템을 64 KB 시스템 파티션 안에 통합 구현합니다.
+**BF64 v2.1**은 32비트 플랫 보호 모드(Flat Protected Mode) 기반의 독립형(Bare-metal) 운영체제로, 다음 핵심 서브시스템을 64 KB 시스템 영역 안에 통합 구현합니다.
 
-1. **2단계 부트 및 2-Phase POST**: 16비트 BIOS 리얼 모드 점검(`[Real Mode Check]`) 후 32비트 보호 모드로 전환해 하드웨어/드라이버를 검증(`[Protected Mode Check]`).
+1. **2단계 부트 및 2-Phase POST**: 16비트 BIOS 리얼 모드 점검(`[Real Mode Check]`) 후 32비트 보호 모드로 전환해 하드웨어/드라이버를 검증(`[Protected Mode Check]`). 듀얼 모드 MBR(`mbr.S`)은 통합 BFFS 볼륨의 `BF64.SYS` 클러스터 체인 부팅과 레거시 2-파티션 원시 커널 부팅을 모두 지원.
 2. **통합 스토리지 드라이버**: 82077AA FDC(ISA DMA Ch2 핫플러그), IDE(ATA PIO 멀티섹터), SATA(PCI AHCI MMIO + 16 KB DMA)를 드라이브 문자 `A:`..`Z:`로 통합.
-3. **BF64FS v2 파일 시스템**: 16 KB 고정 슬롯 기반 경량 파일 시스템(v1.3 볼륨 하위 호환), 16 KB 디렉터리 청크 캐시, Quick/Full 포맷, 온라인 조각모음, `OSCFG` 설정 영구 저장.
+3. **BFFS v1 파일 시스템 + 레거시 BF64FS 호환**: 4 KB 클러스터, 24자 파일명, 32비트 연결리스트(Next-Cluster Table) 할당, 시스템+데이터 통합 디스크(단일 활성 `0xBF` 파티션 & `BF64.SYS`), Quick/Full 포맷, 클러스터 체인 조각모음, `OSCFG` 설정 영구 저장. 기존 BF64FS 볼륨은 읽기 전용(`DIR`/`LOAD`) 및 무손실 마이그레이션(`CONVERT`) 지원.
 4. **듀얼 Brainfuck 실행 엔진**: 표준 1:1 인터프리터(`Classic`) 및 3-Pass IR 최적화 엔진(`Optimize`).
 5. **하이브리드 정적 + 동적 `.pak` 모듈 아키텍처**: 커널에 정적 링크된 8개 팩을 `0x00000600` 레지스트리로 동적 내보내기(Export)하며, 디스크상의 독립 `PAK1` DLL 동적 적재/해제 및 32비트 외부 애플리케이션(`bf64app1`) 실행을 지원.
 6. **16비트 호환 트램펄린 및 3단계 전원 종료**: 32→16비트 리얼 모드 복귀를 통해 레거시 `bf64exec` 부트섹터 체인로딩 및 ACPI S5 → VM 포트 → BIOS APM 1.2 전원 종료를 제공.
@@ -22,9 +22,10 @@
 ## 2. 부트 시퀀스 및 2-Phase POST
 
 ```text
-[Floppy Boot: boot.S @ 0x7C00]              [HDD Boot: mbr.S @ 0x7C00]
-  - bf64exec 시그니처 탑재                    - 활성 파티션 1 (LBA 1..128) 탐색
-  - 18섹터 트랙 버스트로 Stage 2 + Kernel 로드 - INT 13h AH=42h (16섹터 DAP 버스트)
+[Floppy Boot: boot.S @ 0x7C00]              [HDD Dual-Mode MBR: mbr.S @ 0x7C00]
+  - bf64exec 시그니처 탑재                    - 활성 파티션 1 첫 섹터 검사:
+  - 18섹터 트랙 버스트로 Stage 2 + Kernel 로드   · "BFFS" → FAT 체인 추적(BF64.SYS)
+                                               · 기타   → 레거시 Raw Stage 2 + Kernel
               \                                    /
                +------> [Stage 2: stage2.S @ 0x7E00 (512 B)]
                           1. [Real Mode Check] 출력 (CPU/BIOS/A20/RAM 점검)
@@ -40,9 +41,9 @@
                                         v
                         [Kernel Main: kernel.c]
                           1. ata_init(), pak_registry_init()
-                          2. [Protected Mode Check] 수행 (PM32/RAM/IDE+SATA/FDC/CFG)
+                          2. [Protected Mode Check] 수행 (PM32/RAM/Storage & FS/CFG)
                           3. DL < 0x80(플로피) → 설치 프로그램(tui_run_installer) 실행
-                             DL >= 0x80(HDD)   → BF64 v2.0 쉘 진입
+                             DL >= 0x80(HDD)   → BF64 v2.1 쉘 진입
 ```
 
 ### BootInfo 구조체 (`0x00000500`, 12 Bytes)
@@ -66,10 +67,10 @@ GDT는 0x08(32비트 코드, 4 GB 플랫), 0x10(32비트 데이터, 4 GB 플랫)
 | `0x00000600 .. 0x00000623` | 36 B | **`BF64PakRegistry`** | 고정 물리 주소 동적 API 레지스트리 (`PAK1`) |
 | `0x00001000 .. 0x000011FF` | 512 B | FDC ISA DMA Ch2 바운스 버퍼 | 24비트 ISA DMA 64 KB 경계 안전 영역 |
 | `0x00006000 .. 0x000063FF` | ≤ 1 KB | 32→16비트 리얼 모드 트램펄린 | `rm16_tramp.S` (`bf64exec` / BIOS APM) |
-| `0x00007C00 .. 0x00007DFF` | 512 B | 부트 섹터 / `bf64exec` 체인로드 대상 | 0xAA55 부트 시그니처 |
+| `0x00007C00 .. 0x00007DFF` | 512 B | 부트 섹터 / 듀얼 모드 MBR / `bf64exec` | 0xAA55 부트 시그니처 |
 | `0x00007E00 .. 0x00007FFF` | 512 B | Stage 2 (`stage2.bin`) | 정확히 512 B 고정 |
-| `0x00010000 .. 0x0001FE00` | ≤ 63.5 KB | 32비트 커널 바이너리 (`kernel.bin`) | 현재 **58,596 B / 65,024 B** (여유 6,428 B) |
-| `0x0001E4E4 .. 0x0004E320` | ~192 KB | 커널 `.bss` | Program RAM, Tape, IR, AHCI DMA, Dir Cache, History |
+| `0x00010000 .. 0x0001FE00` | ≤ 63.5 KB | 32비트 커널 바이너리 (`kernel.bin`) | 현재 **57,348 B / 65,024 B** (여유 7,676 B) |
+| `0x0001E004 .. 0x0004E540` | ~193 KB | 커널 `.bss` | Program RAM, Tape, IR, AHCI DMA, Dir/FAT Cache, History |
 | `0x00058000 .. 0x00067FFF` | 64 KB | **동적 `.pak` DLL 풀** (`PAK_DYN_BASE`) | 런타임 디스크 `.pak` 적재 영역 (겹침 검사 포함) |
 | `0x00068000 .. 0x00083FFF` | 112 KB | **외부 32비트 앱 영역** (`APP_LOAD_ADDR`) | `bf64app1` 코드 + `.bss` 실행 공간 |
 | `0x00084000 .. 0x00090000` | 48 KB | 32비트 커널/앱 공용 스택 | `ESP = 0x00090000` 하향 성장 |
@@ -93,36 +94,37 @@ GDT는 0x08(32비트 코드, 4 GB 플랫), 0x10(32비트 데이터, 4 GB 플랫)
 
 ---
 
-## 5. BF64FS v2 파일 시스템 및 디스크 레이아웃
+## 5. BFFS v1 파일 시스템 및 레거시 BF64FS 호환
 
-### HDD 파티션 구조 (`C:` 설치 시)
+### HDD 파티션 구조 (`C:` 신규 설치 / 통합 마이그레이션 시)
 
 | 영역 | LBA 범위 | 크기 | 용도 |
 | :--- | :--- | ---: | :--- |
-| **MBR** | `0` | 512 B | `mbr.bin` 부트로더 + 파티션 테이블 (P1: `0xBF` 활성, P2: `0xBF` 데이터) |
-| **Partition 1 (System)** | `1 .. 128` | 64 KB | LBA 1 = `stage2.bin` (512 B), LBA 2..128 = `kernel.bin` (최대 63.5 KB) |
-| **Partition 2 (BF64FS)** | `129 .. End` | 잔여 전체 | BF64FS v2 데이터 볼륨 (업그레이드 모드 시 보존) |
+| **MBR** | `0` | 512 B | `mbr.bin` 듀얼 모드 부트로더 + 단일 활성 파티션 1 (`0xBF`) |
+| **Partition 1 (Unified BFFS)** | `1 .. End` | 디스크 전체 | BFFS v1 통합 볼륨 (보호된 시스템 파일 `BF64.SYS` 64 KB = 16클러스터 + 사용자 파일 공존) |
 
-### BF64FS v2 볼륨 구조 (파티션 시작 = 상대 LBA 0)
+### BFFS v1 볼륨 구조 (파티션 시작 = `base_lba`)
 
-1. **Superblock (상대 LBA 0, 512 B)**
-   - `+0x00`: 매직 `"BF64"` (4 B)
-   - `+0x04`: 버전 `2` (1 B)
-   - `+0x08`: 볼륨 총 섹터 수 (`uint32_t`)
-   - `+0x0C`: 디렉터리 시작 LBA (`uint32_t`, 기본 `1`)
-   - `+0x10`: 최대 슬롯 수 (`uint16_t`)
-   - `+0x12`: 데이터 영역 시작 LBA (`uint32_t`)
-   - `+0x20`: 볼륨 레이블 (`"BF64 v2.0 VOLUME"`)
+1. **Superblock (`base_lba`, 512 B)**
+   - `+0x00`: 매직 `"BFFS"` (4 B), `+0x04`: 버전 `1` (1 B), `+0x07`: 플래그 (`0x01` = `BFFS_FLAG_UNIFIED`)
+   - `+0x0C`: `sys_first_cluster` (`uint32_t`, 통합 부팅 시 `BF64.SYS` 시작 클러스터)
+   - `+0x14`/`+0x18`: Next-Cluster Table(FAT) 시작 LBA 및 섹터 수
+   - `+0x1C`/`+0x20`: 루트 디렉터리 시작 LBA 및 섹터 수
+   - `+0x24`: 데이터 영역 시작 LBA (`Cluster 1` 시작점)
+   - `+0x28`: 총 클러스터 수 (`uint32_t`), `+0x2C`: 최대 파일 수 (`uint16_t`), `+0x2E`: 클러스터당 섹터 수 (`8` = 4 KB)
    - `+0x1F0`: **영구 OS 설정 (`OSCFG`)** — 매직 `"BF64CFG1"`, `g_vm_opt_mode`, `g_shell_mode` 저장. 부팅 시 자동 로드.
-2. **디렉터리 영역 (상대 LBA `1 .. data_lba - 1`)**
-   - 엔트리당 **32 Bytes** (섹터당 16 엔트리):
-     - `+0x00`: 상태 (`0` = 빈 슬롯, `1` = 사용 중)
-     - `+0x01..+0x10`: 파일명 (최대 16자, 대문자 정규화, NUL 패딩)
-     - `+0x14`: 저장 바이트 크기 (`uint16_t`, 최대 16,384 B)
-   - `pak/dirscan.pak`의 **16 KB 청크 캐시**(`32섹터` 단위 일괄 읽기)로 `DIR`/`LOAD`/`SAVE`/`DEL` 고속 스캔.
-3. **데이터 영역 (`data_lba` 이후)**
-   - 슬롯당 **16 KB (32 섹터)** 고정 할당 (`slot_lba = base_lba + data_lba + slot * 32`).
-   - **조각모음 (`DEFRAG`)**: 사용 중인 슬롯을 앞쪽으로 압축 재배치하고, 남은 뒤쪽 미사용 슬롯을 0으로 정리.
+2. **Next-Cluster Table (FAT 영역)**
+   - 클러스터당 32비트 엔트리(`0x00000000` = Free, `0xFFFFFFFF` = EOF, 그 외 = 다음 클러스터 번호).
+   - 1섹터 쓰기 캐시(`s_fat_sec`)로 연결리스트 순회 및 할당을 고속 처리.
+3. **루트 디렉터리 영역**
+   - 엔트리당 **64 Bytes** (섹터당 8 엔트리): 상태, 속성(`0x01`=Brainfuck 프로그램, `0x02`=보호 시스템 파일 `BF64.SYS`), 파일 크기, 시작 클러스터, **최대 24자 파일명**(`+0x10..+0x27`).
+4. **데이터 영역 및 조각모음 (`DEFRAG`)**
+   - **4 KB (8 섹터)** 클러스터 단위 동적 체인 할당(`cl_lba = data_lba + (cl - 1) * 8`).
+   - 조각모음 시 각 파일의 클러스터 체인을 연속 배치로 재배치하여 단편화를 제거.
+
+### 레거시 BF64FS v2 하위 호환 및 마이그레이션
+- 기존 BF64FS v2 볼륨(2-파티션 HDD 또는 16 KB 슬롯 플로피/데이터 디스크)은 **읽기 전용(`DIR`, `LOAD`)**으로 자동 인식됩니다.
+- **Setup 업그레이드(Y/N 선택)** 또는 쉘의 **`CONVERT [X:]`** 유틸리티를 통해 기존 파일을 손실 없이 BFFS v1 볼륨으로 변환할 수 있습니다.
 
 ---
 
@@ -186,11 +188,11 @@ GDT는 0x08(32비트 코드, 4 GB 플랫), 0x10(32비트 데이터, 4 GB 플랫)
 
 ## 9. 빌드 시스템 및 검증 기준
 
-- **빌드 도구**: GNU `gcc -m32 -ffreestanding -O2 -Wall -Wextra`, `as --32`, `ld -m elf_i386`, `ar`, `objcopy`, Python 3 (`tools/build_img.py`).
-- **빌드 명령**: `make clean && make`
+- **빌드 도구**: GNU `gcc -m32 -ffreestanding -Os -Wall -Wextra` (`bf_vm.c`/`ata.c`는 `-O2`), `as --32`, `ld -m elf_i386`, `ar`, `objcopy`, Python 3 (`sources/tools/build_img.py`).
+- **빌드 명령**: `cd sources && make clean && make`
 - **산출물 및 제약 검증**:
   - `stage2.bin` == `512 B` (초과 시 어셈블 오류)
-  - `kernel.bin` ≤ `65,024 B` (현재 `58,596 B`, 여유 `6,428 B`)
-  - `__bss_end` < `0x00058000` (현재 `0x0004E320`, 여유 ~39.2 KB)
+  - `kernel.bin` ≤ `65,024 B` (현재 `57,348 B`, 여유 `7,676 B`)
+  - `__bss_end` < `0x00058000` (현재 `0x0004E540`, 여유 ~38.7 KB)
   - `bf64_pm32.img` == `1,474,560 B` (1.44 MB OS 설치 플로피)
   - `apps/bf64_edit.img` == `1,474,560 B` (1.44 MB 32비트 텍스트 에디터 + `editstat.pak` LBA 64 번들)
