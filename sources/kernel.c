@@ -1,7 +1,7 @@
 #include "bf64.h"
 
 /* =========================================================================
- * BF64 b2.2 (32-bit Protected Mode) Kernel Main, POST, Line Editor & Shell
+ * BF64 v2.2 (32-bit Protected Mode) Kernel Main, POST, Line Editor & Shell
  * ========================================================================= */
 
 const Bf64VerStamp g_bf64_ver_stamp __attribute__((section(".rodata.bf64_ver"), used)) = {
