@@ -100,28 +100,28 @@ void tui_launch_help(void) {
         if (page == 0) {
             vga_print_center(7, "[Program Editor, Execution & System]", SM_YEL);
             vga_print_at(9, 12,
-                "<N> <CODE>   Add/edit line (0..65535); <N> deletes\n"
-                "LIST [N[-M]] Display program lines (ESC=BREAK)\n"
-                "RUN [X:|X:F] Run RAM, app disk X:, or X:FILE.BF\n"
-                "NEW / CLS    Clear program RAM / Clear screen\n"
+                "<N> <CODE>     Add/edit line (0..65535); <N> deletes\n"
+                "LIST [N[-M]]   Display program lines (ESC=BREAK)\n"
+                "RUN [X:|FILE]  Run RAM, app disk X:, or exact .BF\n"
+                "<FILE[.BF]>    Run .BF file on current drive\n"
+                "NEW / CLS      Clear program RAM / Clear screen\n"
                 "VER / SYSINFO  OS version & hardware/memory info\n"
-                "PAKS / HELP  Manage PAK modules / Command Help\n"
-                "SETTINGS     System configuration (alias: CONFIG)\n"
-                "REBOOT/SHUTDOWN  Restart / ACPI+APM Power off\n"
-                "UP/DOWN/ESC  Recall command history / Clear line", SM_TEXT);
+                "SETTINGS       System settings & Info (alias: CONFIG)\n"
+                "REBOOT/SHUTDOWN  Restart / ACPI+APM power off\n"
+                "UP/DOWN / ESC  Command history / Clear input line", SM_TEXT);
             vga_print_center(19, "Page 1 of 2", SM_YEL);
         } else {
             vga_print_center(7, "[Storage & Disk Utilities]", SM_YEL);
             vga_print_at(9, 12,
-                "DIR / DIR X: List drives / List files on drive X:\n"
-                "SAVE \"X:NM\"  Save program to BFFS (as-is name)\n"
-                "LOAD \"X:NM\"  Load file (\"A:*\"=1st, \"A:$\"=DIR)\n"
-                "RENAME X:A B Rename file on BFFS (in-place)\n"
-                "DEL \"X:NM\"   Delete file from BFFS (alias: SCRATCH)\n"
-                "FORMAT [X:]  Format disk as BFFS (protects C:/app)\n"
-                "DEFRAG [X:]  Optimize disk storage layout\n"
-                "CONVERT [X:] Upgrade legacy BF64FS disk to BFFS\n"
-                "PAKS CLEAR   Unload dynamic modules from memory", SM_TEXT);
+                "X: / CD X:     Switch working drive (e.g. C:, A:)\n"
+                "DIR [. | X:]   List drives / current or X: files\n"
+                "SAVE [X:]NAME  Save program to BFFS (as-is name)\n"
+                "LOAD [X:]NAME  Load file (\"*\"=1st, \"$\"=DIR)\n"
+                "RENAME A B     Rename user file on BFFS (in-place)\n"
+                "DEL [X:]NAME   Delete user file (alias: SCRATCH)\n"
+                "FORMAT [X:]    Format disk as BFFS (protects C:)\n"
+                "DEFRAG [X:]    Optimize BFFS cluster layout\n"
+                "CONVERT [X:]   Upgrade legacy BF64FS to BFFS", SM_TEXT);
             vga_print_center(19, "Page 2 of 2", SM_YEL);
         }
         uint16_t k = kbd_getkey();
@@ -138,17 +138,17 @@ void tui_launch_settings(void) {
     for (;;) {
         tui_draw_base("BF64 " BF64_VERSION " - System Settings", "UP/DOWN=Select   ENTER/1-3=Open   ESC=Close");
         tui_draw_dialog("System Settings");
-        vga_print_center(8, "Select a system configuration category:", SM_HDR);
+        vga_print_center(8, "Select a settings category:", SM_HDR);
         pak_tui_draw_menu_row(10, cat == 0, "[1] Interpreter Engine");
         pak_tui_draw_menu_row(11, cat == 1, "[2] Shell Appearance");
         pak_tui_draw_menu_row(12, cat == 2, "[3] System Info");
         const char *cur_str = (cat == 0)
             ? (g_vm_opt_mode ? "Active: Optimize (3-Pass IR + .BFC Cache)"
-                             : "Active: Classic (Standard, No .BFC Cache)")
+                             : "Active: Classic (Standard Interpreter)")
             : (cat == 1
                 ? (g_shell_mode ? "Active: Extended Console (Black/White)"
                                 : "Active: Classic BF64 (Blue Screen)")
-                : "View OS version, build number & system details.");
+                : "View OS version, build number, and system status.");
         vga_print_center(15, cur_str, SM_YEL);
 
         uint16_t k = kbd_getkey();
@@ -170,7 +170,7 @@ void tui_launch_settings(void) {
             pak_sb_u32(ram_line, &rp, (int)sizeof(ram_line), total_kb);
             pak_sb_append(ram_line, &rp, (int)sizeof(ram_line), " KB");
 
-            tui_draw_base("BF64 " BF64_VERSION " - System Info", "ESC/BS/ENTER=Back");
+            tui_draw_base("BF64 " BF64_VERSION " - System Info", "ESC/ENTER=Back");
             tui_draw_dialog("System Info");
             vga_print_at(8,  14, "OS Version   : BF64 " BF64_VERSION, SM_HDR);
             vga_print_at(9,  14, "Build Number : " BF64_BUILD_STR, SM_YEL);
@@ -181,7 +181,7 @@ void tui_launch_settings(void) {
                                                : "VM Engine    : Classic (Standard)", SM_TEXT);
             vga_print_at(14, 14, g_shell_mode  ? "Shell Theme  : Extended Console (B/W)"
                                                : "Shell Theme  : Classic BF64 (Blue)", SM_TEXT);
-            vga_print_center(17, "Press ESC, Backspace, or ENTER to return.", SM_YEL);
+            vga_print_center(17, "Press ESC or ENTER to return.", SM_YEL);
             for (;;) {
                 uint16_t sk = kbd_getkey();
                 if (sk == KEY_ESC || sk == KEY_BS || sk == KEY_ENTER) break;
@@ -199,13 +199,13 @@ void tui_launch_settings(void) {
             vga_print_center(8, cat == 0 ? "Select Brainfuck execution engine:" : "Select shell display theme:", SM_HDR);
             vga_print_center(9, (cat == 0)
                 ? (g_vm_opt_mode ? "Active: Optimize (3-Pass IR + .BFC Cache)"
-                                 : "Active: Classic (Standard, No .BFC Cache)")
+                                 : "Active: Classic (Standard Interpreter)")
                 : (g_shell_mode  ? "Active: Extended Console (Black/White)"
                                  : "Active: Classic BF64 (Blue Screen)"), SM_YEL);
             if (cat == 0) {
                 tui_draw_2opt(sel, "[1] Classic  (Standard Interpreter)",
                                    "[2] Optimize (3-Pass IR + .BFC Cache)");
-                vga_print_center(15, sel == 0 ? "Direct 1:1 execution; .BFC cache disabled."
+                vga_print_center(15, sel == 0 ? "Direct 1:1 execution; .BFC caching is off."
                                               : "3-Pass IR engine with automatic .BFC caching.", SM_YEL);
             } else {
                 tui_draw_2opt(sel, "[1] Classic BF64 (Blue Screen)",
@@ -554,7 +554,7 @@ static const char *const s_tour_pages[6] = {
     "During installation, Setup will:\n"
     "  * Detect your IDE or SATA (AHCI) hard disk\n"
     "  * Create a Unified BFFS Disk (System 64 KB + Data)\n"
-    "  * 4 KB Linked-List Clusters & 24-Character Filenames\n"
+    "  * 4 KB Clusters, 24-Char Names & .BFC IR Cache\n"
     "  * Optional BF64FS -> BFFS Migration on Upgrade\n\n"
     "SPACE=Overview   S=Skip to Install   ESC=Exit Setup",
 
