@@ -4,11 +4,11 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
 
 ---
 
-## [v2.2] - 2026-12-20 (Build 2026.00023)
+## [v2.2] - 2026-12-20 (Build 2026.00024)
 
 ### Added (신규 기능)
 - **버전 및 빌드 번호 체계 (`sources/bf64.h`, `sources/linker.ld`, `sources/tui.c`)**
-  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="v2.2"`, `BF64_BUILD_STR="2026.00023"`) 도입 및 `kernel.bin` 첫 섹터(`.rodata.bf64_ver`)에 `BFVR` 버전 스탬프 내장.
+  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="v2.2"`, `BF64_BUILD_STR="2026.00024"`) 도입 및 `kernel.bin` 첫 섹터(`.rodata.bf64_ver`)에 `BFVR` 버전 스탬프 내장.
   - `SETTINGS`에 **`[3] System Info`** 메뉴를 추가하여 OS 버전·빌드 번호·아키텍처·RAM·엔진·테마를 통합 표시하고, 나머지 부팅 배너/`VER`/`SYSINFO`/TUI 헤더에서는 빌드 번호를 제거해 깔끔하게 정리.
 - **파일 소유권(`SYSTEM`/`USER`) 및 확장자 분리 저장 (`sources/bf64fs.c`)**
   - `SYSTEM` 파일에 대한 `SAVE`/`RENAME`/`DEL`/`LOAD`/`RUN` 접근을 `?ACCESS DENIED (SYSTEM FILE)`로 통일 차단.
@@ -29,8 +29,8 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
 ### Fixed (버그 수정 및 안정화)
 - **VirtualBox 트리플 폴트 방지 (`sources/Makefile`, `sources/bf64fs.c`)**
   - `Build 2026.00018`에서 임시 도입했던 `-fomit-frame-pointer` / `--gc-sections` 빌드 옵션을 제거하고, BFFS/BFC 2-part 클러스터 I/O(`bffs_write_file_2part`, `bffs_read_file_2part`)를 공용화하여 안전 옵션에서도 64 KB 한도 이내로 유지.
-- **프롬프트 드라이브/VGA 속성 방어 (`sources/kernel.c`, `sources/vga.c`)**
-  - 부팅 시 `g_cur_drive = 'C'` 명시 초기화 및 매 쉘 프롬프트 출력 전 `g_cur_drive` 범위 검증과 `vga_shell_reset_attr()` 복원 추가.
+- **`DIR` 출력 시 VGA 빨간 블록/깜빡임 및 프롬프트 드라이브 깨짐 수정 (`sources/vga.c`, `sources/kernel.c`)**
+  - `.data` 선두(`0x1f8a0..0x1f8a1`)에 인접 배치되어 있던 `g_cur_drive`와 `s_attr`를 `.bss`로 분리하고, 쉘 출력 시 VGA 속성을 `g_shell_mode`에서 직접 계산(`shell_cur_attr()`)하도록 변경하여 `DIR` 중 빨간 블록 출력 현상 근본 차단.
 
 ---
 
