@@ -293,7 +293,7 @@ void pak_registry_init(void) {
     k_memset(reg, 0, sizeof(*reg));
     reg->magic       = BF64_PAK_REG_MAGIC;
     reg->abi_version = BF64_PAK_ABI_VER;
-    reg->os_version  = 0x00020100U;
+    reg->os_version  = ((uint32_t)BF64_VER_MAJOR << 16) | ((uint32_t)BF64_VER_MINOR << 8);
     reg->pak_count   = 0;
     reg->get         = pak_reg_get;
     reg->reg         = pak_reg_add;

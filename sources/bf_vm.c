@@ -36,7 +36,7 @@ static uint16_t  s_stk[OPT_STK_MAX];
 static LoopDelta s_map[OPT_MAP_MAX];
 
 /* Returns: 0 = OK, 1 = Syntax error, 2 = IR buffer overflow (fallback to Classic) */
-static int bf_compile_opt(const char *src) {
+static int bf_compile_opt(const char *src, uint32_t *out_ops) {
     /* Pass 1: RLE contraction (+- and <>) + bracket validation */
     uint32_t p1 = 0;
     uint32_t sp = 0;
@@ -212,6 +212,7 @@ static int bf_compile_opt(const char *src) {
             s_ir[i].arg1 = (uint16_t)(open_i + 1);
         }
     }
+    if (out_ops) *out_ops = out + 1U;
     return 0;
 }
 
@@ -352,7 +353,8 @@ void exec_bf(const char *src) {
         exec_bf_manual(src);
         return;
     }
-    int rc = bf_compile_opt(src);
+    uint32_t op_cnt = 0;
+    int rc = bf_compile_opt(src, &op_cnt);
     if (rc == 1) {
         vga_shell_puts("\n?SYNTAX ERROR");
         return;
@@ -360,6 +362,53 @@ void exec_bf(const char *src) {
     if (rc == 2) {
         exec_bf_manual(src);
         return;
+    }
+    exec_bf_opt();
+}
+
+void exec_bf_cached(const char *src, uint32_t src_size, uint32_t src_checksum,
+                    const DriveInfo *di, const char *bfc_base) {
+    if (g_vm_opt_mode == 0) {
+        exec_bf_manual(src);
+        return;
+    }
+
+    bool use_cache = (di && di->fs_type == FS_BFFS &&
+                      bfc_base && bfc_base[0] != 0);
+    if (use_cache) {
+        BfcHeader hdr;
+        if (fs_bfc_load(di, bfc_base, &hdr, s_ir, sizeof(s_ir)) &&
+            hdr.magic == BFC_MAGIC &&
+            hdr.version == BFC_VERSION &&
+            hdr.src_size == src_size &&
+            hdr.src_checksum == src_checksum &&
+            hdr.op_count >= 1U && hdr.op_count <= OPT_IR_MAX_OPS &&
+            s_ir[hdr.op_count - 1U].kind == OP_END) {
+            exec_bf_opt();
+            return;
+        }
+    }
+
+    uint32_t op_cnt = 0;
+    int rc = bf_compile_opt(src, &op_cnt);
+    if (rc == 1) {
+        vga_shell_puts("\n?SYNTAX ERROR");
+        return;
+    }
+    if (rc == 2) {
+        exec_bf_manual(src);
+        return;
+    }
+
+    if (use_cache && op_cnt >= 1U && op_cnt <= OPT_IR_MAX_OPS) {
+        BfcHeader hdr;
+        hdr.magic        = BFC_MAGIC;
+        hdr.version      = BFC_VERSION;
+        hdr.src_size     = src_size;
+        hdr.src_checksum = src_checksum;
+        hdr.op_count     = op_cnt;
+        /* Ignore cache write failure (disk full / I/O error): RUN still executes normally */
+        (void)fs_bfc_save(di, bfc_base, &hdr, s_ir, op_cnt * (uint32_t)sizeof(BfOp));
     }
     exec_bf_opt();
 }

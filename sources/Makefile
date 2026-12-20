@@ -57,9 +57,6 @@ entry.o: entry.S
 bf_vm.o: bf_vm.c bf64.h pak/bf64_pak.h pak/pak_abi.h
 	$(CC) $(CFLAGS) -O2 -c -o $@ $<
 
-ata.o: ata.c bf64.h pak/bf64_pak.h pak/pak_abi.h
-	$(CC) $(CFLAGS) -O2 -c -o $@ $<
-
 %.o: %.c bf64.h pak/bf64_pak.h pak/pak_abi.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 

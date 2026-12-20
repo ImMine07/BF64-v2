@@ -5,7 +5,8 @@ SECTIONS
     . = 0x00010000;
 
     .text : ALIGN(16) {
-        *(.text.entry)
+        KEEP(*(.text.entry))
+        KEEP(*(.rodata.bf64_ver))
         *(.text*)
     }
 

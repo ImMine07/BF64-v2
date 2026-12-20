@@ -149,7 +149,7 @@ rm_puts:
 .rm_done:
     ret
 
-rm_hdr: .asciz "BF64 v2.1 System Startup"
+rm_hdr: .asciz "BF64 v2.2 System Startup"
 rm_sec: .asciz "[Real Mode Check]"
 rm_m1:  .asciz "[1/3] BIOS Memory (INT 12h/E801)"
 rm_m2:  .asciz "[2/3] A20 Address Gate"

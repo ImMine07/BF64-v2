@@ -104,8 +104,12 @@ void vga_init_console_black(void) {
     s_attr = CON_TEXT;
 }
 
-void vga_init_shell(void) {
+void vga_shell_reset_attr(void) {
     s_attr = (g_shell_mode == 0) ? SHELL_CLASSIC_ATTR : SHELL_EXT_ATTR;
+}
+
+void vga_init_shell(void) {
+    vga_shell_reset_attr();
     vga_fill_rect(0, 0, VGA_ROWS - 1, VGA_COLS - 1, ' ', s_attr);
     s_row = 0;
     s_col = 0;
@@ -187,10 +191,10 @@ void vga_shell_backspace(void) {
 
 void vga_print_shell_banner(void) {
     if (g_shell_mode == 0) {
-        vga_shell_puts("                       **** BF64 v2.1 ****\n\n");
+        vga_shell_puts("             **** BF64 " BF64_VERSION " ****\n\n");
         vga_shell_puts("         32-BIT PROTECTED MODE   BFFS   16K PROGRAM RAM\n\n");
     } else {
-        vga_shell_puts("BF64 Operating System [Version 2.1]\n");
+        vga_shell_puts("BF64 Operating System [" BF64_VERSION "]\n");
         vga_shell_puts("Type HELP for a list of commands.\n");
     }
 }

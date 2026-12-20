@@ -1,12 +1,22 @@
 #include "bf64.h"
 
 /* =========================================================================
- * BF64 v2.0 (32-bit Protected Mode) Kernel Main, POST, Line Editor & Shell
+ * BF64 v2.2 (32-bit Protected Mode) Kernel Main, POST, Line Editor & Shell
  * ========================================================================= */
 
+const Bf64VerStamp g_bf64_ver_stamp __attribute__((section(".rodata.bf64_ver"), used)) = {
+    BF64_VER_MAGIC,
+    BF64_VER_MAJOR,
+    BF64_VER_MINOR,
+    BF64_BUILD_YEAR,
+    BF64_BUILD_SEQ,
+    0
+};
+
 BootInfo g_boot_info;
-uint8_t  g_vm_opt_mode = 0;         /* 0 = Classic (default), 1 = Optimize */
-uint8_t  g_shell_mode  = 0;         /* 0 = Classic Blue (default), 1 = Extended B/W */
+uint8_t  g_vm_opt_mode    = 0;      /* 0 = Classic (default), 1 = Optimize (+ .BFC cache) */
+uint8_t  g_shell_mode     = 0;      /* 0 = Classic Blue (default), 1 = Extended B/W */
+char     g_cur_drive      = 'C';    /* Current working drive (default C:) */
 uint8_t  g_prog_ram[PROG_RAM_SIZE];
 uint8_t  g_exec_buf[EXEC_BUF_SIZE];
 uint8_t  g_tape[TAPE_SIZE];
@@ -363,7 +373,7 @@ static void run_boot_post(bool floppy_mode) {
         } else {
             vga_print_at(11, 47, "[NONE]", CON_SKIP);
         }
-        vga_print_at(13, 0, "Starting BF64 v2.1 Setup...", CON_HDR);
+        vga_print_at(13, 0, "Starting BF64 " BF64_VERSION " Setup...", CON_HDR);
         k_delay_ms(300);
         return;
     }
@@ -387,7 +397,7 @@ static void run_boot_post(bool floppy_mode) {
     }
 
     fs_load_os_cfg();
-    vga_print_at(13, 0, "Starting BF64 Operating System v2.1...", CON_HDR);
+    vga_print_at(13, 0, "Starting BF64 " BF64_VERSION "...", CON_HDR);
     k_delay_ms(300);
 }
 
@@ -411,7 +421,7 @@ static bool parse_drive_arg(const char *arg, char *out_ltr) {
 /* --- System Information & Version Commands --- */
 
 static void cmd_ver(void) {
-    vga_shell_puts("BF64 Operating System [Version 2.1]\n");
+    vga_shell_puts("BF64 " BF64_VERSION "\n");
     vga_shell_puts("32-bit Protected Mode  |  BFFS File System\n");
 }
 
@@ -428,14 +438,14 @@ static void cmd_sysinfo(void) {
             else stat_cnt++;
         }
     }
-    vga_shell_puts("SYSTEM INFORMATION - BF64 v2.1\n");
+    vga_shell_puts("SYSTEM INFORMATION - BF64 " BF64_VERSION "\n");
     vga_shell_puts("  System       : BF64 32-bit Protected Mode\n");
     vga_shell_puts("  System RAM   : "); vga_shell_put_u32(total_kb); vga_shell_puts(" KB\n");
     vga_shell_puts("  Program RAM  : "); vga_shell_put_u32(prog_used);
     vga_shell_puts(" / "); vga_shell_put_u32(PROG_LIMIT); vga_shell_puts(" bytes used\n");
     vga_shell_puts("  VM Engine    : ");
-    vga_shell_puts(g_vm_opt_mode ? "Optimize (Accelerated)\n"
-                                 : "Classic (Standard)\n");
+    vga_shell_puts(g_vm_opt_mode ? "Optimize (3-Pass IR + .BFC Cache)\n"
+                                 : "Classic (Standard, No .BFC Cache)\n");
     vga_shell_puts("  Shell Theme  : ");
     vga_shell_puts(g_shell_mode ? "Extended Console (Black/White)\n"
                                 : "Classic BF64 (Blue)\n");
@@ -495,12 +505,17 @@ void kernel_main(BootInfo *bi) {
         sys_reboot();
     }
 
+    g_cur_drive = 'C';
     vga_init_shell();
     vga_print_shell_banner();
 
     char input[244];
     for (;;) {
+        if (g_cur_drive < 'A' || g_cur_drive > 'Z') g_cur_drive = 'C';
+        vga_shell_reset_attr();
         vga_shell_puts("\nREADY.\n");
+        vga_shell_putchar(g_cur_drive);
+        vga_shell_puts(":\\> ");
 
         /* Read command line with UP/DOWN command history & ESC line clear */
         int len = 0;
@@ -560,6 +575,20 @@ void kernel_main(BootInfo *bi) {
                  match_cmd(p, "CONFIG", NULL, true))   { tui_launch_settings(); }
         else if (match_cmd(p, "REBOOT", NULL, true))   { tui_reboot(); }
         else if (match_cmd(p, "SHUTDOWN", NULL, true)) { tui_shutdown(); }
+        else if (match_cmd(p, "CD", &arg, false)) {
+            arg = pak_skip_spaces(arg);
+            if (*arg == 0) {
+                vga_shell_putchar(g_cur_drive);
+                vga_shell_puts(":\\\n");
+            } else if (parse_drive_arg(arg, &drv_ltr)) {
+                cmd_cd_drive(drv_ltr);
+            } else {
+                vga_shell_puts("\n?SYNTAX ERROR");
+            }
+        }
+        else if (parse_drive_arg(p, &drv_ltr)) {
+            cmd_cd_drive(drv_ltr);
+        }
         else if (match_cmd(p, "FORMAT", &arg, false)) {
             arg = pak_skip_spaces(arg);
             if (*arg == 0) tui_launch_format(0);
@@ -582,19 +611,24 @@ void kernel_main(BootInfo *bi) {
             arg = pak_skip_spaces(arg);
             if (*arg == 0) cmd_run_ram();
             else if (parse_drive_arg(arg, &drv_ltr)) tui_launch_exec(drv_ltr);
-            else vga_shell_puts("\n?SYNTAX ERROR");
+            else cmd_run_file(arg);
         }
         else if (match_cmd(p, "LIST", &arg, false))    { cmd_list(arg); }
         else if (match_cmd(p, "DIR", &arg, false)) {
             arg = pak_skip_spaces(arg);
             if (*arg == 0) cmd_dir_all();
+            else if (arg[0] == '.' && *pak_skip_spaces(arg + 1) == 0) cmd_dir_drive(g_cur_drive);
             else if (parse_drive_arg(arg, &drv_ltr)) cmd_dir_drive(drv_ltr);
             else vga_shell_puts("\n?SYNTAX ERROR");
         }
         else if (match_cmd(p, "SAVE", &arg, false))    { cmd_save_file(arg); }
         else if (match_cmd(p, "LOAD", &arg, false))    { cmd_load_file(arg); }
+        else if (match_cmd(p, "RENAME", &arg, false))  { cmd_rename_file(arg); }
         else if (match_cmd(p, "DEL", &arg, false) ||
                  match_cmd(p, "SCRATCH", &arg, false)) { cmd_del_file(arg); }
+        else if (fs_try_exec_direct(p)) {
+            /* Executed file directly from current working drive */
+        }
         else if (pak_has_bf_op(p)) {
             exec_bf(p);
         }

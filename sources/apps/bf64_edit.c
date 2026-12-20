@@ -69,7 +69,7 @@ static void ed_set_line(int row, const char *text) {
 static void ed_load_welcome(void) {
     ed_clear_doc();
     static const char *const welcome[] = {
-        "BF64 v2.1 Text Editor  (External 32-bit Application)",
+        "BF64 v2.2 Text Editor  (External 32-bit Application)",
         "",
         "Powered by the BF64 Hybrid Static + Dynamic PAK Runtime:",
         "  * Kernel Static Export : tui.pak, vga.pak, kbd.pak, memstr.pak",
@@ -80,7 +80,7 @@ static void ed_load_welcome(void) {
         "  Enter / Backspace / Del / Tab     : Edit text   |  Ctrl+K : Del line",
         "  F1 (Ctrl+T) : Document Statistics (via dynamic editstat.pak)",
         "  F2 (Ctrl+N) : New / Clear Buffer  |  F3 : View Loaded PAKs",
-        "  ESC (Ctrl+Q): Exit cleanly to BF64 v2.1 Shell"
+        "  ESC (Ctrl+Q): Exit cleanly to BF64 v2.2 Shell"
     };
     int count = (int)(sizeof(welcome) / sizeof(welcome[0]));
     s_line_cnt = count;
@@ -303,7 +303,7 @@ static void ed_draw_info_bar(void) {
 }
 
 static void ed_redraw_all(void) {
-    s_tui->draw_base("BF64 v2.1 - Text Editor",
+    s_tui->draw_base("BF64 v2.2 - Text Editor",
                      "Arrows=Move  Ctrl+K=DelLn  F1=Stats  F2=Clear  F3=PAKs  ESC=Exit");
     for (int i = 0; i < ED_VIEW_ROWS; i++) {
         ed_draw_line_row(ED_VIEW_TOP + i, s_top_row + i);
@@ -397,7 +397,7 @@ int app_main(const BF64PakRegistry *reg, uint8_t dev_id) {
 
         if (k == KEY_ESC || k == 0x11 /* Ctrl+Q */) {
             if (!s_modified) break;
-            if (s_tui->confirm_window("BF64 v2.1 - Text Editor", "Exit Text Editor",
+            if (s_tui->confirm_window("BF64 v2.2 - Text Editor", "Exit Text Editor",
                                       "The current document has unsaved changes.",
                                       "Exiting will discard the editor buffer.",
                                       "Discard changes and return to shell? [Y/N]",
@@ -411,7 +411,7 @@ int app_main(const BF64PakRegistry *reg, uint8_t dev_id) {
             ed_redraw_all();
             continue;
         } else if (k == KEY_F2 || k == 0x0E /* Ctrl+N */) {
-            if (s_tui->confirm_window("BF64 v2.1 - Text Editor", "New Document",
+            if (s_tui->confirm_window("BF64 v2.2 - Text Editor", "New Document",
                                       "Clear all text in the current buffer?",
                                       "This action cannot be undone.",
                                       "Start a blank document? [Y/N]",
