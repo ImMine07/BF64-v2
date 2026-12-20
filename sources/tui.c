@@ -139,12 +139,12 @@ void tui_launch_settings(void) {
         tui_draw_base("BF64 " BF64_VER_FULL " - System Settings", "UP/DOWN=Select   ENTER/1/2=Open   ESC=Close");
         tui_draw_dialog("System Settings");
         vga_print_center(8, "Select a system configuration category:", SM_HDR);
-        tui_draw_2opt(cat, "[1] Interpreter Engine & BFC Cache", "[2] Shell Appearance");
+        tui_draw_2opt(cat, "[1] Interpreter Engine", "[2] Shell Appearance");
         const char *cur_str = (cat == 0)
-            ? (g_vm_opt_mode
-                ? (g_bfc_cache_mode ? "Active: Optimize  |  BFC Cache: ON" : "Active: Optimize  |  BFC Cache: OFF")
-                : "Active: Classic (BFC Cache Inactive)")
-            : (g_shell_mode  ? "Active: Extended Console (Black/White)" : "Active: Classic BF64 (Blue Screen)");
+            ? (g_vm_opt_mode ? "Active: Optimize (3-Pass IR + .BFC Cache)"
+                             : "Active: Classic (Standard, No .BFC Cache)")
+            : (g_shell_mode  ? "Active: Extended Console (Black/White)"
+                             : "Active: Classic BF64 (Blue Screen)");
         vga_print_center(15, cur_str, SM_YEL);
 
         uint16_t k = kbd_getkey();
@@ -157,28 +157,22 @@ void tui_launch_settings(void) {
 
         /* Submenu */
         int sel = (cat == 0) ? g_vm_opt_mode : g_shell_mode;
-        int max_sel = (cat == 0) ? 2 : 1;
         for (;;) {
             tui_draw_base(cat == 0 ? "BF64 " BF64_VER_FULL " - Interpreter Engine"
                                    : "BF64 " BF64_VER_FULL " - Shell Appearance",
-                          cat == 0 ? "UP/DOWN=Select  ENTER/1-3=Apply  ESC/BS=Back"
-                                   : "UP/DOWN=Select  ENTER/1/2=Save   ESC/BS=Back");
+                          "UP/DOWN=Select   ENTER/1/2=Save   ESC/BS=Back");
             tui_draw_dialog(cat == 0 ? "Interpreter Engine" : "Shell Appearance");
-            vga_print_center(8, cat == 0 ? "Configure Brainfuck engine & .BFC IR cache:" : "Select shell display theme:", SM_HDR);
+            vga_print_center(8, cat == 0 ? "Select Brainfuck execution engine:" : "Select shell display theme:", SM_HDR);
             vga_print_center(9, (cat == 0)
-                ? (g_vm_opt_mode
-                    ? (g_bfc_cache_mode ? "Active: Optimize  |  BFC Cache: ON" : "Active: Optimize  |  BFC Cache: OFF")
-                    : "Active: Classic (BFC Cache Inactive)")
-                : (g_shell_mode  ? "Active: Extended Console (Black/White)" : "Active: Classic BF64 (Blue Screen)"), SM_YEL);
+                ? (g_vm_opt_mode ? "Active: Optimize (3-Pass IR + .BFC Cache)"
+                                 : "Active: Classic (Standard, No .BFC Cache)")
+                : (g_shell_mode  ? "Active: Extended Console (Black/White)"
+                                 : "Active: Classic BF64 (Blue Screen)"), SM_YEL);
             if (cat == 0) {
-                pak_tui_draw_menu_row(11, sel == 0, "[1] Classic  (Standard Interpreter, Cache OFF)");
-                pak_tui_draw_menu_row(12, sel == 1, "[2] Optimize (3-Pass IR Engine, Cache ON)");
-                pak_tui_draw_menu_row(13, sel == 2,
-                    g_bfc_cache_mode ? "[3] Toggle BFC Cache  [Currently: ON]"
-                                     : "[3] Toggle BFC Cache  [Currently: OFF]");
-                vga_print_center(16, sel == 0 ? "Standard 1:1 execution; .BFC cache not used."
-                                   : (sel == 1 ? "3-Pass IR optimization; defaults BFC Cache ON."
-                                               : "Caches 3-Pass IR as USER .BFC file (Optimize only)."), SM_YEL);
+                tui_draw_2opt(sel, "[1] Classic  (Standard Interpreter)",
+                                   "[2] Optimize (3-Pass IR + .BFC Cache)");
+                vga_print_center(15, sel == 0 ? "Direct 1:1 execution; .BFC cache disabled."
+                                              : "3-Pass IR engine with automatic .BFC caching.", SM_YEL);
             } else {
                 tui_draw_2opt(sel, "[1] Classic BF64 (Blue Screen)",
                                    "[2] Extended     (Black/White Console)");
@@ -188,30 +182,18 @@ void tui_launch_settings(void) {
 
             uint16_t sk = kbd_getkey();
             if (sk == KEY_ESC || sk == KEY_BS) break;
-            if (sk == KEY_UP && sel > 0)       { sel--; continue; }
-            if (sk == KEY_DOWN && sel < max_sel) { sel++; continue; }
+            if (sk == KEY_UP)   { sel = 0; continue; }
+            if (sk == KEY_DOWN) { sel = 1; continue; }
             if (sk == '1') sel = 0;
             else if (sk == '2') sel = 1;
-            else if (cat == 0 && sk == '3') sel = 2;
             else if (sk != KEY_ENTER) continue;
 
-            if (cat == 0) {
-                if (sel == 0) {
-                    g_vm_opt_mode    = 0;
-                    g_bfc_cache_mode = 0;
-                } else if (sel == 1) {
-                    g_vm_opt_mode    = 1;
-                    g_bfc_cache_mode = 1;
-                } else {
-                    g_bfc_cache_mode = g_bfc_cache_mode ? 0 : 1;
-                }
-            } else {
-                g_shell_mode = (uint8_t)sel;
-            }
+            if (cat == 0) g_vm_opt_mode = (uint8_t)sel;
+            else          g_shell_mode  = (uint8_t)sel;
             fs_save_os_cfg();
 
             pak_tui_notice("System settings saved to C:.", SM_GRN, "Press any key to continue.", SM_YEL);
-            if (cat != 0 || sel != 2) break;
+            break;
         }
     }
     tui_exit_to_shell();

@@ -4,11 +4,11 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
 
 ---
 
-## [b2.2] - 2026-12-20 (Build 2026.00019)
+## [b2.2] - 2026-12-20 (Build 2026.00020)
 
 ### Added (신규 기능)
 - **버전 및 빌드 번호 체계 (`sources/bf64.h`, `sources/linker.ld`, `sources/kernel.c`)**
-  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00019)"`) 도입.
+  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00020)"`) 도입.
   - `kernel.bin` 첫 섹터(`.rodata.bf64_ver`)에 `BFVR` 버전 스탬프 내장.
 - **파일 소유권(`SYSTEM`/`USER`) 및 확장자 분리 저장 (`sources/bf64fs.c`)**
   - `SYSTEM` 파일에 대한 `SAVE`/`RENAME`/`DEL`/`LOAD`/`RUN` 접근을 `?ACCESS DENIED (SYSTEM FILE)`로 통일 차단.
@@ -19,17 +19,18 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
   - `RUN`과 드라이브 없이 파일명만 입력(`HELLO.BF` 또는 `HELLO`)해도 현재 드라이브의 `.BF` 파일을 바로 실행.
 - **`RENAME` 명령어 (`sources/bf64fs.c`, `sources/kernel.c`)**
   - `RENAME [X:]OLD [X:]NEW` 지원, 데이터 클러스터 복사 없이 BFFS 디렉터리 엔트리 파일명/확장자만 인플레이스 수정.
-- **`RUN X:FILE.EXT` 및 `.BFC` 3-Pass IR 캐시 (`sources/bf64fs.c`, `sources/bf_vm.c`, `sources/tui.c`)**
-  - 확장자 검증(없음→`?EXTENSION REQUIRED`, `.BF` 외→`?UNSUPPORTED FILE TYPE`) 후 `.BF` 파일 직접 실행.
-  - `SETTINGS` → `Interpreter Engine`에 `BFC Cache` 옵션 추가(`OSCFG` 슈퍼블록 `0x48` 영구 저장, 기본값은 Optimize=ON / Classic=OFF).
+- **`RUN [X:]FILE.EXT` 및 `.BFC` 3-Pass IR 캐시 (`sources/bf64fs.c`, `sources/bf_vm.c`, `sources/tui.c`)**
+  - `RUN`은 입력한 파일명(확장자 포함)이 디스크에 완전히 일치할 때만 실행하며, 없으면 `?FILE NOT FOUND ERROR` 반환 (존재하는 파일의 확장자 없음→`?EXTENSION REQUIRED`, `.BF` 외→`?UNSUPPORTED FILE TYPE`).
+  - `.BFC` 캐시는 별도 옵션 없이 **`Optimize` 모드 ON 시 자동 활성화 / `Classic` 모드 시 자동 비활성화**.
   - `HELLO.BF` → `HELLO.BFC`(`USER` 소유, `BFC1` 헤더 + FNV-1a 체크섬 + 3-Pass IR 덤프) 캐시 로드/덮어쓰기 지원(캐시 저장 실패 시에도 정상 실행).
 - **Setup 기존 OS 버전 감지 및 조건부 업그레이드 (`sources/bf64fs.c`, `sources/tui.c`)**
   - 설치된 `BF64.SYS` 또는 레거시 시스템 영역에서 `BFVR` 스탬프를 직접 읽어 `Upgrade` / `Repair` / 상위 버전 시 업그레이드 비활성 처리.
 
 ### Fixed (버그 수정 및 안정화)
 - **VirtualBox 트리플 폴트 방지 (`sources/Makefile`, `sources/bf64fs.c`)**
-  - `Build 2026.00018`에서 임시 도입했던 `-fomit-frame-pointer` / `--gc-sections` 빌드 옵션을 제거하여 안정 동작이 확인된 `Build 2026.00017`과 동일한 컴파일·링크 옵션으로 복원.
-  - BFFS/BFC 2-part 클러스터 읽기·쓰기 로직(`bffs_write_file_2part`, `bffs_read_file_2part`)을 공용화하여 안전 옵션에서도 `kernel.bin` 크기 한도(65,024 B) 이내로 유지.
+  - `Build 2026.00018`에서 임시 도입했던 `-fomit-frame-pointer` / `--gc-sections` 빌드 옵션을 제거하고, BFFS/BFC 2-part 클러스터 I/O(`bffs_write_file_2part`, `bffs_read_file_2part`)를 공용화하여 안전 옵션에서도 64 KB 한도 이내로 유지.
+- **프롬프트 드라이브/VGA 속성 방어 (`sources/kernel.c`, `sources/vga.c`)**
+  - 부팅 시 `g_cur_drive = 'C'` 명시 초기화 및 매 쉘 프롬프트 출력 전 `g_cur_drive` 범위 검증과 `vga_shell_reset_attr()` 복원 추가.
 
 ---
 

@@ -373,7 +373,7 @@ void exec_bf_cached(const char *src, uint32_t src_size, uint32_t src_checksum,
         return;
     }
 
-    bool use_cache = (g_bfc_cache_mode != 0 && di && di->fs_type == FS_BFFS &&
+    bool use_cache = (di && di->fs_type == FS_BFFS &&
                       bfc_base && bfc_base[0] != 0);
     if (use_cache) {
         BfcHeader hdr;

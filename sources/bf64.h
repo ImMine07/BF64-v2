@@ -13,10 +13,10 @@
 #define BF64_VER_MAJOR      2
 #define BF64_VER_MINOR      2
 #define BF64_BUILD_YEAR     2026
-#define BF64_BUILD_SEQ      19
+#define BF64_BUILD_SEQ      20
 #define BF64_VERSION        "b2.2"
-#define BF64_BUILD_STR      "2026.00019"
-#define BF64_VER_FULL       "b2.2 (Build 2026.00019)"
+#define BF64_BUILD_STR      "2026.00020"
+#define BF64_VER_FULL       "b2.2 (Build 2026.00020)"
 #define BF64_VER_MAGIC      0x52564642U /* "BFVR" */
 
 #define BFC_MAGIC           0x31434642U /* "BFC1" */
@@ -125,8 +125,7 @@ typedef struct __attribute__((packed)) {
 
 /* Global OS state */
 extern BootInfo g_boot_info;
-extern uint8_t  g_vm_opt_mode;      /* 0 = Classic (default), 1 = Optimize */
-extern uint8_t  g_bfc_cache_mode;   /* 0 = OFF, 1 = ON (default follows g_vm_opt_mode) */
+extern uint8_t  g_vm_opt_mode;      /* 0 = Classic (default), 1 = Optimize (+ .BFC cache) */
 extern uint8_t  g_shell_mode;       /* 0 = Classic Blue (default), 1 = Extended B/W */
 extern char     g_cur_drive;        /* Current working drive ('A'..'Z', default 'C') */
 extern uint8_t  g_prog_ram[PROG_RAM_SIZE];
@@ -182,6 +181,7 @@ void vga_draw_box(int r0, int c0, int r1, int c1, uint8_t border_attr, uint8_t f
 void vga_print_at(int row, int col, const char *s, uint8_t attr);
 void vga_print_center(int row, const char *s, uint8_t attr);
 void vga_init_console_black(void);
+void vga_shell_reset_attr(void);
 void vga_init_shell(void);
 void vga_shell_putchar(char c);
 void vga_shell_puts(const char *s);

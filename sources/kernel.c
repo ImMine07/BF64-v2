@@ -14,8 +14,7 @@ const Bf64VerStamp g_bf64_ver_stamp __attribute__((section(".rodata.bf64_ver"), 
 };
 
 BootInfo g_boot_info;
-uint8_t  g_vm_opt_mode    = 0;      /* 0 = Classic (default), 1 = Optimize */
-uint8_t  g_bfc_cache_mode = 0;      /* 0 = OFF, 1 = ON (default follows g_vm_opt_mode) */
+uint8_t  g_vm_opt_mode    = 0;      /* 0 = Classic (default), 1 = Optimize (+ .BFC cache) */
 uint8_t  g_shell_mode     = 0;      /* 0 = Classic Blue (default), 1 = Extended B/W */
 char     g_cur_drive      = 'C';    /* Current working drive (default C:) */
 uint8_t  g_prog_ram[PROG_RAM_SIZE];
@@ -445,11 +444,8 @@ static void cmd_sysinfo(void) {
     vga_shell_puts("  Program RAM  : "); vga_shell_put_u32(prog_used);
     vga_shell_puts(" / "); vga_shell_put_u32(PROG_LIMIT); vga_shell_puts(" bytes used\n");
     vga_shell_puts("  VM Engine    : ");
-    vga_shell_puts(g_vm_opt_mode ? "Optimize (Accelerated)\n"
-                                 : "Classic (Standard)\n");
-    vga_shell_puts("  BFC Cache    : ");
-    vga_shell_puts(!g_vm_opt_mode ? "Inactive (Classic Mode)\n"
-                                  : (g_bfc_cache_mode ? "ON (.BFC IR Cache)\n" : "OFF\n"));
+    vga_shell_puts(g_vm_opt_mode ? "Optimize (3-Pass IR + .BFC Cache)\n"
+                                 : "Classic (Standard, No .BFC Cache)\n");
     vga_shell_puts("  Shell Theme  : ");
     vga_shell_puts(g_shell_mode ? "Extended Console (Black/White)\n"
                                 : "Classic BF64 (Blue)\n");
@@ -509,11 +505,14 @@ void kernel_main(BootInfo *bi) {
         sys_reboot();
     }
 
+    g_cur_drive = 'C';
     vga_init_shell();
     vga_print_shell_banner();
 
     char input[244];
     for (;;) {
+        if (g_cur_drive < 'A' || g_cur_drive > 'Z') g_cur_drive = 'C';
+        vga_shell_reset_attr();
         vga_shell_puts("\nREADY.\n");
         vga_shell_putchar(g_cur_drive);
         vga_shell_puts(":\\> ");
