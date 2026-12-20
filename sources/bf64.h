@@ -13,10 +13,10 @@
 #define BF64_VER_MAJOR      2
 #define BF64_VER_MINOR      2
 #define BF64_BUILD_YEAR     2026
-#define BF64_BUILD_SEQ      15
+#define BF64_BUILD_SEQ      17
 #define BF64_VERSION        "b2.2"
-#define BF64_BUILD_STR      "2026.00015"
-#define BF64_VER_FULL       "b2.2 (Build 2026.00015)"
+#define BF64_BUILD_STR      "2026.00017"
+#define BF64_VER_FULL       "b2.2 (Build 2026.00017)"
 #define BF64_VER_MAGIC      0x52564642U /* "BFVR" */
 
 #define BFC_MAGIC           0x31434642U /* "BFC1" */

@@ -4,11 +4,11 @@ BF64 Operating System v2 시리즈의 주요 변경 이력을 기록합니다.
 
 ---
 
-## [b2.2] - 2026-12-20 (Build 2026.00015)
+## [b2.2] - 2026-12-20 (Build 2026.00017)
 
 ### Added (신규 기능)
 - **버전 및 빌드 번호 체계 (`sources/bf64.h`, `sources/linker.ld`, `sources/kernel.c`)**
-  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00015)"`) 도입.
+  - 단일 출처 매크로(`BF64_VER_MAJOR`, `BF64_VER_MINOR`, `BF64_BUILD_YEAR`, `BF64_BUILD_SEQ`, `BF64_VERSION="b2.2"`, `BF64_VER_FULL="b2.2 (Build 2026.00017)"`) 도입.
   - `kernel.bin` 첫 섹터(`.rodata.bf64_ver`)에 `BFVR` 버전 스탬프 내장.
 - **파일 소유권(`SYSTEM`/`USER`) 및 확장자 규칙 (`sources/bf64fs.c`)**
   - `SYSTEM` 파일에 대한 `SAVE`/`RENAME`/`DEL`/`LOAD`/`RUN` 접근을 `?ACCESS DENIED (SYSTEM FILE)`로 통일 차단.
