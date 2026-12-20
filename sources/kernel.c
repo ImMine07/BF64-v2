@@ -373,7 +373,7 @@ static void run_boot_post(bool floppy_mode) {
         } else {
             vga_print_at(11, 47, "[NONE]", CON_SKIP);
         }
-        vga_print_at(13, 0, "Starting BF64 " BF64_VER_FULL " Setup...", CON_HDR);
+        vga_print_at(13, 0, "Starting BF64 " BF64_VERSION " Setup...", CON_HDR);
         k_delay_ms(300);
         return;
     }
@@ -397,7 +397,7 @@ static void run_boot_post(bool floppy_mode) {
     }
 
     fs_load_os_cfg();
-    vga_print_at(13, 0, "Starting BF64 " BF64_VER_FULL "...", CON_HDR);
+    vga_print_at(13, 0, "Starting BF64 " BF64_VERSION "...", CON_HDR);
     k_delay_ms(300);
 }
 
@@ -421,7 +421,7 @@ static bool parse_drive_arg(const char *arg, char *out_ltr) {
 /* --- System Information & Version Commands --- */
 
 static void cmd_ver(void) {
-    vga_shell_puts("BF64 " BF64_VER_FULL "\n");
+    vga_shell_puts("BF64 " BF64_VERSION "\n");
     vga_shell_puts("32-bit Protected Mode  |  BFFS File System\n");
 }
 
@@ -438,7 +438,7 @@ static void cmd_sysinfo(void) {
             else stat_cnt++;
         }
     }
-    vga_shell_puts("SYSTEM INFORMATION - BF64 " BF64_VER_FULL "\n");
+    vga_shell_puts("SYSTEM INFORMATION - BF64 " BF64_VERSION "\n");
     vga_shell_puts("  System       : BF64 32-bit Protected Mode\n");
     vga_shell_puts("  System RAM   : "); vga_shell_put_u32(total_kb); vga_shell_puts(" KB\n");
     vga_shell_puts("  Program RAM  : "); vga_shell_put_u32(prog_used);
