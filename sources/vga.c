@@ -187,10 +187,10 @@ void vga_shell_backspace(void) {
 
 void vga_print_shell_banner(void) {
     if (g_shell_mode == 0) {
-        vga_shell_puts("                       **** BF64 v2.0 ****\n\n");
-        vga_shell_puts("         32-BIT PROTECTED MODE  32K TAPE  64K IR ENGINE\n\n");
+        vga_shell_puts("                       **** BF64 v2.1 ****\n\n");
+        vga_shell_puts("         32-BIT PROTECTED MODE   BFFS   16K PROGRAM RAM\n\n");
     } else {
-        vga_shell_puts("BF64 Operating System [Version 2.0]\n");
-        vga_shell_puts("32-bit Protected Mode Kernel  |  Type HELP for commands.\n");
+        vga_shell_puts("BF64 Operating System [Version 2.1]\n");
+        vga_shell_puts("Type HELP for a list of commands.\n");
     }
 }

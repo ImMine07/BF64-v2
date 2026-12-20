@@ -7,10 +7,10 @@
 #include "pak/pak_abi.h"
 
 /* =========================================================================
- * BF64 v2.0 (32-bit Protected Mode) Core Definitions
+ * BF64 v2.1 (32-bit Protected Mode) Core Definitions
  * ========================================================================= */
 
-#define BF64_VERSION        "v2.0"
+#define BF64_VERSION        "v2.1"
 #define MAX_TARGET_SECTORS  2100000U
 #define PROG_RAM_SIZE       16384U
 #define PROG_LIMIT          16128U
@@ -19,6 +19,23 @@
 #define OPT_IR_MAX_OPS      8192U       /* 64 KB IR buffer (8 bytes/op) */
 #define OPT_STK_MAX         1024U
 #define OPT_MAP_MAX         512U
+
+/* File system types & BFFS v1 geometry */
+#define FS_NONE             0U
+#define FS_BF64FS           1U          /* Legacy BF64FS v2 (read-only + migrate) */
+#define FS_BFFS             2U          /* BFFS v1 (4 KB linked-list clusters, 24-char names) */
+
+#define BFFS_CLUSTER_SECS   8U          /* 4096 bytes per cluster */
+#define BFFS_CLUSTER_BYTES  4096U
+#define BFFS_NAME_MAX       24U
+#define BFFS_DIR_ENT_SIZE   64U         /* 8 entries per 512 B sector */
+#define BFFS_CLUST_FREE     0x00000000U
+#define BFFS_CLUST_EOF      0xFFFFFFFFU
+#define BFFS_FLAG_UNIFIED   0x01U       /* Unified bootable BFFS volume (BF64.SYS inside BFFS) */
+#define BFFS_ATTR_BF        0x01U       /* User Brainfuck program */
+#define BFFS_ATTR_SYS       0x02U       /* Protected OS system file (BF64.SYS) */
+#define BFFS_SYS_FILENAME   "BF64.SYS"
+#define BFFS_SYS_BYTES      (P1_SECTORS * 512U) /* 65536 B = 16 clusters (512B stage2 + kernel) */
 
 /* Fixed physical workspace buffers (below 1MB, above kernel/bss) */
 #define RM16_TRAMP_ADDR     0x00006000U
@@ -55,16 +72,24 @@ typedef struct DriveInfo_s {
     bool     present;
     char     letter;        /* 'A'..'Z' */
     uint8_t  ata_idx;       /* 0..23=C:..Z: (IDE/SATA), 24=A:, 25=B: (Floppy) */
+    uint8_t  fs_type;       /* FS_NONE, FS_BF64FS, FS_BFFS */
     bool     is_floppy;
     bool     is_bf64exec;
     bool     is_bf64app;
+    bool     unified_sys;   /* True for unified BFFS bootable system volume */
     char     app_title[33];
     uint32_t total_sectors;
-    uint32_t base_lba;      /* Partition 2 LBA (or 0 if raw BF64FS) */
+    uint32_t base_lba;      /* Volume superblock LBA */
     bool     formatted;
-    uint32_t data_lba;
-    uint16_t max_slots;
-    uint16_t used_slots;
+    uint32_t fat_lba;       /* BFFS Next-Cluster Table LBA */
+    uint32_t fat_secs;      /* BFFS Next-Cluster Table sectors */
+    uint32_t dir_lba;       /* BFFS Root Directory LBA */
+    uint32_t dir_secs;      /* BFFS Root Directory sectors */
+    uint32_t data_lba;      /* Data start LBA (Cluster 1 / Slot 1) */
+    uint32_t total_clusters;/* BFFS total 4 KB clusters */
+    uint32_t used_clusters; /* BFFS used 4 KB clusters */
+    uint16_t max_slots;     /* BF64FS max slots / BFFS max files */
+    uint16_t used_slots;    /* BF64FS used slots / BFFS used files */
 } DriveInfo;
 
 /* Global OS state */
@@ -149,12 +174,13 @@ bool fdc_probe(uint8_t drv, uint32_t *out_sectors);
 bool fdc_read_sectors(uint8_t drv, uint32_t lba, uint8_t count, void *buf);
 bool fdc_write_sectors(uint8_t drv, uint32_t lba, uint8_t count, const void *buf);
 
-/* bf64fs.c */
+/* bf64fs.c (BFFS v1 + Read-Only Legacy BF64FS v2 + Migration) */
 bool fs_blk_read(uint8_t dev_id, uint32_t lba, uint8_t cnt, void *buf);
 bool fs_letter_to_dev_id(char ltr, uint8_t *out_dev);
 char fs_dev_id_to_letter(uint8_t dev_id);
 bool fs_read_raw_sector(uint8_t dev_id, uint32_t lba, void *buf);
 void fs_calc_geom(uint32_t vol_secs, uint16_t *out_slots, uint16_t *out_dir_secs);
+void bffs_calc_geom(uint32_t vol_secs, uint32_t *out_clusters, uint32_t *out_fat_secs, uint32_t *out_dir_secs);
 bool fs_probe_drive(uint8_t dev_id, DriveInfo *out);
 void fs_load_os_cfg(void);
 void fs_save_os_cfg(void);
@@ -163,11 +189,14 @@ bool fs_defrag_drive(uint8_t dev_id, uint32_t base_lba, uint16_t *moved_out, uin
 bool fs_format_drive(uint8_t dev_id, uint32_t base_lba, uint32_t total_secs, bool full_mode,
                      uint16_t *slots_out, void (*phase_cb)(const char *msg),
                      void (*progress_cb)(uint32_t cur, uint32_t tot));
-bool fs_install_hdd(bool full_mode, bool upgrade_only,
+bool fs_migrate_bf64fs_to_bffs(uint8_t dev_id, bool unify_sys_hdd, uint16_t *migrated_out,
+                               void (*phase_cb)(const char *msg),
+                               void (*progress_cb)(uint32_t cur, uint32_t tot));
+bool fs_install_hdd(bool full_mode, bool upgrade_only, bool migrate_to_bffs,
                     void (*phase_cb)(const char *msg),
                     void (*progress_cb)(uint32_t cur, uint32_t tot));
 bool fs_uninstall_hdd(void (*phase_cb)(const char *msg));
-int  fs_detect_existing_c(uint32_t *p1_lba, uint32_t *p1_cnt, uint32_t *p2_lba);
+int  fs_detect_existing_c(uint32_t *p1_lba, uint32_t *p1_cnt, uint32_t *p2_lba, uint8_t *out_fs_type);
 void cmd_dir_all(void);
 void cmd_dir_drive(char ltr);
 void cmd_save_file(const char *arg);
@@ -192,6 +221,7 @@ void tui_launch_help(void);
 void tui_launch_settings(void);
 void tui_launch_format(char target_letter);
 void tui_launch_defrag(char target_letter);
+void tui_launch_convert(char target_letter);
 void tui_launch_exec(char target_letter);
 void tui_run_installer(void);
 void tui_reboot(void);

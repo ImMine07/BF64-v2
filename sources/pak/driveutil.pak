@@ -30,15 +30,20 @@ void pak_format_drive_summary(const DriveInfo *di, char *out, int max_len) {
         pak_sb_append(out, &pos, max_len, "UNFORMATTED (");
         pak_sb_u32(out, &pos, max_len, di->total_sectors >> 1);
         pak_sb_append(out, &pos, max_len, "KB)");
+    } else if (di->fs_type == FS_BFFS) {
+        pak_sb_append(out, &pos, max_len, "BFFS ");
+        pak_sb_u32(out, &pos, max_len, di->used_clusters << 2);
+        pak_sb_char(out, &pos, max_len, '/');
+        pak_sb_u32(out, &pos, max_len, di->total_clusters << 2);
+        pak_sb_append(out, &pos, max_len, "KB (");
+        pak_sb_u32(out, &pos, max_len, di->used_slots);
+        pak_sb_append(out, &pos, max_len, "F)");
     } else {
+        pak_sb_append(out, &pos, max_len, "BF64FS[RO] ");
         pak_sb_u32(out, &pos, max_len, (uint32_t)di->used_slots << 4);
         pak_sb_char(out, &pos, max_len, '/');
         pak_sb_u32(out, &pos, max_len, (uint32_t)di->max_slots << 4);
-        pak_sb_append(out, &pos, max_len, "KB (");
-        pak_sb_u32(out, &pos, max_len, di->used_slots);
-        pak_sb_char(out, &pos, max_len, '/');
-        pak_sb_u32(out, &pos, max_len, di->max_slots);
-        pak_sb_char(out, &pos, max_len, ')');
+        pak_sb_append(out, &pos, max_len, "KB");
     }
 }
 
